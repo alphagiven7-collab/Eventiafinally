@@ -459,11 +459,28 @@ function GuestManagementContent() {
     return `${shareOrigin}${guestInvitePath(slug, guest)}`;
   };
 
-  const whatsAppShareHref = (guest: Guest) => {
-    const text = waTemplate.replaceAll('{nom}', guest.name).replaceAll('{lien}', personalLink(guest));
-    const phone = (guest.phone || '').replace(/[^0-9]/g, '');
-    const base = phone ? `https://wa.me/${phone}` : 'https://wa.me/';
-    return `${base}?text=${encodeURIComponent(text)}`;
+  const shareOrCopy = async (title: string, text: string): Promise<boolean> => {
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, text });
+        return true;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return false;
+        addToast('error', 'Le menu de partage n’a pas pu être ouvert.');
+        return false;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(text);
+      addToast('success', 'Message copié. Collez-le dans WhatsApp ou WhatsApp Business.');
+      return true;
+    } catch {
+      const copied = window.prompt('Copiez ce message pour le partager :', text);
+      if (copied === null) return false;
+      addToast('success', 'Message prêt à être partagé.');
+      return true;
+    }
   };
 
   const bulkShareMessages = selectedEvent
@@ -476,11 +493,16 @@ function GuestManagementContent() {
       })),
     )
     : [];
-  const openBulkShareBatch = (index: number) => {
+  const openBulkShareBatch = async (index: number) => {
     const message = bulkShareMessages[index];
     if (!message) return;
-    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
-    setShareBatchIndex(index + 1);
+    if (await shareOrCopy(`Liens invités — ${selectedEvent?.title || 'Eventia'}`, message)) {
+      setShareBatchIndex(index + 1);
+    }
+  };
+  const shareGuest = (guest: Guest) => {
+    const text = waTemplate.replaceAll('{nom}', guest.name).replaceAll('{lien}', personalLink(guest));
+    return shareOrCopy(`Invitation — ${guest.name}`, text);
   };
   const toggleGuestSelection = (guest: Guest) => {
     const currentIds = guestSelection.eventId === selectedEventId ? guestSelection.ids : new Set<string>();
@@ -1883,7 +1905,7 @@ function GuestManagementContent() {
                       >
                         <MessageCircle className="h-4 w-4" />
                         {shareBatchIndex === 0
-                          ? `Préparer ${selectedGuests.length} lien(s) dans WhatsApp`
+                          ? `Partager ${selectedGuests.length} lien(s)`
                           : `Préparer le lot suivant (${shareBatchIndex + 1}/${bulkShareMessages.length})`}
                       </button>
                     ) : (
@@ -1897,12 +1919,12 @@ function GuestManagementContent() {
                     )}
                     {bulkShareMessages.length > 1 && shareBatchIndex === 0 && (
                       <p className="text-[11px] text-green-900/80 dark:text-green-200/80">
-                        La sélection sera préparée en {bulkShareMessages.length} messages pour que chaque lot reste facile à envoyer. Après chaque message, revenez ici pour préparer le suivant.
+                        La sélection sera préparée en {bulkShareMessages.length} messages. Choisissez l’application de votre choix dans le menu de partage.
                       </p>
                     )}
                     {shareBatchIndex > 0 && shareBatchIndex <= bulkShareMessages.length && (
                       <p className="text-[11px] text-green-900/80 dark:text-green-200/80">
-                        Lot {shareBatchIndex} sur {bulkShareMessages.length} préparé. Envoyez-le dans WhatsApp, puis revenez préparer le suivant.
+                        Lot {shareBatchIndex} sur {bulkShareMessages.length} préparé. Revenez ici pour préparer le suivant.
                       </p>
                     )}
                   </div>
@@ -1952,15 +1974,14 @@ function GuestManagementContent() {
                             </span>
                             </div>
                             {selectedEvent?.is_published ? (
-                              <a
-                                href={whatsAppShareHref(g)}
-                                target="_blank"
-                                rel="noopener"
+                              <button
+                                type="button"
+                                onClick={() => void shareGuest(g)}
                                 className="mt-3 inline-flex w-full min-h-11 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-3 text-sm font-semibold text-white shadow-sm hover:bg-[#1ebe5d]"
                               >
                                 <MessageCircle className="w-4 h-4 shrink-0" />
-                                Envoyer par WhatsApp
-                              </a>
+                                Partager le lien
+                              </button>
                             ) : (
                               <button
                                 type="button"

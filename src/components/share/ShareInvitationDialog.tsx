@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Check, Copy, Share2, Users } from 'lucide-react';
 import { Modal } from '@/components/ui/modal';
-import { WhatsAppGlyph } from '@/components/landing/WhatsAppFloat';
 
 interface ShareInvitationDialogProps {
   isOpen: boolean;
@@ -17,26 +16,34 @@ interface ShareInvitationDialogProps {
 export function ShareInvitationDialog({ isOpen, onClose, slug, title, eventId }: ShareInvitationDialogProps) {
   const [copied, setCopied] = useState(false);
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-
   const link = `${origin}/e/${slug}`;
   const message = `Découvrez l’invitation : ${title}\n${link}`;
 
-  const copy = async () => {
+  const copyText = async (value: string) => {
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(value);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      window.prompt('Copiez ce lien :', link);
+      window.prompt('Copiez ce message :', value);
     }
   };
 
+  const copy = async () => {
+    await copyText(link);
+  };
+
   const share = async () => {
+    if (typeof navigator.share !== 'function') {
+      await copyText(message);
+      return;
+    }
+
     try {
       await navigator.share({ title, text: `Découvrez l’invitation : ${title}`, url: link });
-    } catch {
-      /* partage annulé */
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      await copyText(message);
     }
   };
 
@@ -72,15 +79,14 @@ export function ShareInvitationDialog({ isOpen, onClose, slug, title, eventId }:
             {link}
           </div>
           <div className="mt-3 grid gap-2">
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(message)}`}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => void share()}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#25D366] to-[#128C7E] px-4 text-sm font-semibold text-white hover:brightness-105"
             >
-              <WhatsAppGlyph className="h-4 w-4" />
-              WhatsApp
-            </a>
+              <Share2 className="h-4 w-4" />
+              Partager avec une application
+            </button>
             <button
               type="button"
               onClick={() => void copy()}
@@ -89,16 +95,6 @@ export function ShareInvitationDialog({ isOpen, onClose, slug, title, eventId }:
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
               {copied ? 'Lien copié' : 'Copier le lien'}
             </button>
-            {canShare && (
-              <button
-                type="button"
-                onClick={() => void share()}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
-              >
-                <Share2 className="h-4 w-4" />
-                Autres applications
-              </button>
-            )}
           </div>
         </div>
 

@@ -18,6 +18,7 @@ import {
   updateGuest,
   updateGuestsFamilySide,
   updateGuestsGroup,
+  updateGuestsTable,
   type GuestDraft,
 } from '@/lib/guests/store';
 import { parseGuestCsv } from '@/lib/guests/csv';
@@ -267,6 +268,8 @@ function GuestManagementContent() {
   const deferredSearch = useDeferredValue(search);
   const [guestPage, setGuestPage] = useState(0);
   const [newTable, setNewTable] = useState('');
+  const [editingTableName, setEditingTableName] = useState<{ currentName: string; value: string } | null>(null);
+  const [renamingTable, setRenamingTable] = useState(false);
   const [filter, setFilter] = useState<'all' | 'pending' | 'confirmed' | 'declined'>('all');
   const [groupFilter, setGroupFilter] = useState('');
   const [familyFilter, setFamilyFilter] = useState<'all' | GuestFamilySide | 'unassigned'>('all');
@@ -621,6 +624,72 @@ function GuestManagementContent() {
     }
     setEvents((current) => current.map((event) => event.id === selectedEvent.id ? { ...event, tables: next } : event));
     return true;
+  };
+
+  const renameTable = async (currentName: string) => {
+    if (!editingTableName || editingTableName.currentName !== currentName || renamingTable) return;
+    const name = normalizeTableName(editingTableName.value);
+    if (!name) {
+      addToast('error', 'Indiquez un nom de table.');
+      return;
+    }
+    if (tables.some((table) => tableKey(table.name) === tableKey(name) && tableKey(table.name) !== tableKey(currentName))) {
+      addToast('error', 'Une table porte déjà ce nom.');
+      return;
+    }
+    if (name === currentName) {
+      setEditingTableName(null);
+      return;
+    }
+    if (!selectedEvent || !isSupabaseReady()) {
+      addToast('error', SUPABASE_REQUIRED);
+      return;
+    }
+
+    const assigned = guests.filter((guest) => tableKey(guest.table_number) === tableKey(currentName));
+    const nextTables = tables.map((table) => table.name === currentName ? { ...table, name } : table);
+    setRenamingTable(true);
+    try {
+      const guestResult = await updateGuestsTable(
+        createClient(),
+        selectedEvent.id,
+        assigned.map((guest) => guest.id),
+        name,
+      );
+      if (guestResult.error) {
+        if (guestResult.guests.length > 0) {
+          const rollback = await updateGuestsTable(
+            createClient(),
+            selectedEvent.id,
+            guestResult.guests.map((guest) => guest.id),
+            currentName,
+          );
+          if (rollback.error) addToast('error', `Le renommage a échoué et certaines attributions n’ont pas pu être rétablies : ${rollback.error}`);
+        }
+        addToast('error', guestResult.error);
+        return;
+      }
+
+      if (!(await saveTables(nextTables))) {
+        const rollback = await updateGuestsTable(
+          createClient(),
+          selectedEvent.id,
+          assigned.map((guest) => guest.id),
+          currentName,
+        );
+        if (rollback.error) addToast('error', `Le renommage a échoué et certaines attributions n’ont pas pu être rétablies : ${rollback.error}`);
+        return;
+      }
+
+      const updatedGuests = new Map(guestResult.guests.map((guest) => [guest.id, guest]));
+      setGuests((current) => current.map((guest) => updatedGuests.get(guest.id) || guest));
+      setEditingTableName(null);
+      addToast('success', `Table renommée en « ${name} ».`);
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : 'La table n’a pas pu être renommée.');
+    } finally {
+      setRenamingTable(false);
+    }
   };
 
   const [publishing, setPublishing] = useState(false);
@@ -1152,7 +1221,54 @@ function GuestManagementContent() {
                 <article key={table.name} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <h3 className="truncate font-semibold text-gray-900 dark:text-gray-100">{table.name}</h3>
+                      {editingTableName?.currentName === table.name ? (
+                        <div className="flex min-w-0 items-center gap-2">
+                          <input
+                            autoFocus
+                            value={editingTableName.value}
+                            onChange={(event) => setEditingTableName({ ...editingTableName, value: event.target.value })}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') {
+                                event.preventDefault();
+                                void renameTable(table.name);
+                              }
+                              if (event.key === 'Escape') setEditingTableName(null);
+                            }}
+                            aria-label={`Nouveau nom pour ${table.name}`}
+                            className="min-h-10 min-w-0 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void renameTable(table.name)}
+                            disabled={renamingTable}
+                            aria-label={`Enregistrer le nouveau nom de ${table.name}`}
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white disabled:opacity-50"
+                          >
+                            <Check className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingTableName(null)}
+                            disabled={renamingTable}
+                            aria-label="Annuler le renommage"
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-200"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex min-w-0 items-center gap-2">
+                          <h3 className="truncate font-semibold text-gray-900 dark:text-gray-100">{table.name}</h3>
+                          <button
+                            type="button"
+                            onClick={() => setEditingTableName({ currentName: table.name, value: table.name })}
+                            aria-label={`Renommer la table ${table.name}`}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-violet-700 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-violet-300"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
                       <p className={`mt-0.5 text-xs font-medium ${overCapacity ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-300'}`}>
                         {used} / {table.seats} places occupées · {assigned.length} invitation(s)
                         {overCapacity ? ' · capacité dépassée' : ''}

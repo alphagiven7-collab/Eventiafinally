@@ -292,6 +292,28 @@ export function updateGuestsGroup(
   return updateGuestsClassification(client, eventId, guestIds, { group_name: group });
 }
 
+export async function updateGuestsTable(
+  client: SupabaseClient,
+  eventId: string,
+  guestIds: string[],
+  tableName: string,
+): Promise<{ guests: Guest[]; error?: string }> {
+  if (guestIds.length === 0) return { guests: [] };
+  const { data, error } = await client
+    .from('guests')
+    .update({ table_number: tableName })
+    .eq('event_id', eventId)
+    .in('id', guestIds)
+    .select('*');
+
+  if (error) return { guests: [], error: explainGuestError(error.message) };
+  const guests = ((data ?? []) as GuestRow[]).map(toGuest);
+  if (guests.length !== guestIds.length) {
+    return { guests, error: 'Certains invités n’ont pas été modifiés. Vérifiez vos droits et réessayez.' };
+  }
+  return { guests };
+}
+
 export async function deleteGuest(client: SupabaseClient, guestId: string): Promise<{ error?: string }> {
   const { error } = await client.from('guests').delete().eq('id', guestId);
   if (error) return { error: explainGuestError(error.message) };

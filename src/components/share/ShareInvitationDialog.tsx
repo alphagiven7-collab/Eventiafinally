@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Check, Copy, Share2, Users } from 'lucide-react';
+import { Check, Copy, MessageCircle, Share2, Users } from 'lucide-react';
 import { Modal } from '@/components/ui/modal';
 
 interface ShareInvitationDialogProps {
@@ -79,14 +79,26 @@ export function ShareInvitationDialog({ isOpen, onClose, slug, title, eventId }:
             {link}
           </div>
           <div className="mt-3 grid gap-2">
-            <button
-              type="button"
-              onClick={() => void share()}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#25D366] to-[#128C7E] px-4 text-sm font-semibold text-white hover:brightness-105"
-            >
-              <Share2 className="h-4 w-4" />
-              Partager avec une application
-            </button>
+            <div className="flex gap-2">
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(message)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#25D366] to-[#128C7E] px-4 text-sm font-semibold text-white hover:brightness-105"
+              >
+                <MessageCircle className="h-4 w-4" />
+                Envoyer par WhatsApp
+              </a>
+              <button
+                type="button"
+                onClick={() => void share()}
+                aria-label="Autres options de partage"
+                title="Partager avec une autre application"
+                className="inline-flex min-h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+              >
+                <Share2 className="h-5 w-5" />
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => void copy()}

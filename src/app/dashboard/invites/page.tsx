@@ -44,6 +44,7 @@ import {
   Mail,
   ChevronDown,
   UserPlus,
+  Share2,
 } from 'lucide-react';
 
 type Tab = 'overview' | 'guests' | 'tables' | 'drinks' | 'rsvps' | 'exports';
@@ -483,6 +484,12 @@ function GuestManagementContent() {
     }
   };
 
+  const whatsAppShareHref = (text: string, phone?: string) => {
+    const digits = (phone || '').replace(/[^0-9]/g, '');
+    const base = digits ? `https://wa.me/${digits}` : 'https://wa.me/';
+    return `${base}?text=${encodeURIComponent(text)}`;
+  };
+
   const bulkShareMessages = selectedEvent
     ? buildWhatsAppShareBatches(
       selectedEvent.title,
@@ -493,7 +500,13 @@ function GuestManagementContent() {
       })),
     )
     : [];
-  const openBulkShareBatch = async (index: number) => {
+  const openBulkWhatsAppBatch = (index: number) => {
+    const message = bulkShareMessages[index];
+    if (!message) return;
+    window.open(whatsAppShareHref(message), '_blank', 'noopener,noreferrer');
+    setShareBatchIndex(index + 1);
+  };
+  const shareBulkBatch = async (index: number) => {
     const message = bulkShareMessages[index];
     if (!message) return;
     if (await shareOrCopy(`Liens invités — ${selectedEvent?.title || 'Eventia'}`, message)) {
@@ -1898,16 +1911,27 @@ function GuestManagementContent() {
                         Publiez d&apos;abord l&apos;invitation pour partager ses liens personnels.
                       </p>
                     ) : shareBatchIndex < bulkShareMessages.length ? (
-                      <button
-                        type="button"
-                        onClick={() => openBulkShareBatch(shareBatchIndex)}
-                        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-sm font-bold text-white shadow-sm hover:bg-[#1ebe5d]"
-                      >
-                        <MessageCircle className="h-4 w-4" />
-                        {shareBatchIndex === 0
-                          ? `Partager ${selectedGuests.length} lien(s)`
-                          : `Préparer le lot suivant (${shareBatchIndex + 1}/${bulkShareMessages.length})`}
-                      </button>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openBulkWhatsAppBatch(shareBatchIndex)}
+                          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-sm font-bold text-white shadow-sm hover:bg-[#1ebe5d]"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                          {shareBatchIndex === 0
+                            ? `Envoyer ${selectedGuests.length} lien(s) par WhatsApp`
+                            : `Envoyer le lot suivant (${shareBatchIndex + 1}/${bulkShareMessages.length})`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void shareBulkBatch(shareBatchIndex)}
+                          aria-label="Autres options de partage pour ce lot"
+                          title="Partager avec une autre application"
+                          className="inline-flex min-h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-green-300 bg-white text-green-800 hover:bg-green-100 dark:border-green-800 dark:bg-gray-900 dark:text-green-200 dark:hover:bg-green-900/40"
+                        >
+                          <Share2 className="h-5 w-5" />
+                        </button>
+                      </div>
                     ) : (
                       <button
                         type="button"
@@ -1919,7 +1943,7 @@ function GuestManagementContent() {
                     )}
                     {bulkShareMessages.length > 1 && shareBatchIndex === 0 && (
                       <p className="text-[11px] text-green-900/80 dark:text-green-200/80">
-                        La sélection sera préparée en {bulkShareMessages.length} messages. Choisissez l’application de votre choix dans le menu de partage.
+                        La sélection sera envoyée en {bulkShareMessages.length} messages WhatsApp. L’icône de partage ouvre les autres applications disponibles.
                       </p>
                     )}
                     {shareBatchIndex > 0 && shareBatchIndex <= bulkShareMessages.length && (
@@ -1974,14 +1998,29 @@ function GuestManagementContent() {
                             </span>
                             </div>
                             {selectedEvent?.is_published ? (
-                              <button
-                                type="button"
-                                onClick={() => void shareGuest(g)}
-                                className="mt-3 inline-flex w-full min-h-11 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-3 text-sm font-semibold text-white shadow-sm hover:bg-[#1ebe5d]"
-                              >
-                                <MessageCircle className="w-4 h-4 shrink-0" />
-                                Partager le lien
-                              </button>
+                              <div className="mt-3 flex gap-2">
+                                <a
+                                  href={whatsAppShareHref(
+                                    waTemplate.replaceAll('{nom}', g.name).replaceAll('{lien}', personalLink(g)),
+                                    g.phone,
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-3 text-sm font-semibold text-white shadow-sm hover:bg-[#1ebe5d]"
+                                >
+                                  <MessageCircle className="w-4 h-4 shrink-0" />
+                                  Envoyer par WhatsApp
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => void shareGuest(g)}
+                                  aria-label={`Autres options de partage pour ${g.name}`}
+                                  title="Partager avec une autre application"
+                                  className="inline-flex min-h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100 dark:hover:bg-gray-700"
+                                >
+                                  <Share2 className="h-5 w-5" />
+                                </button>
+                              </div>
                             ) : (
                               <button
                                 type="button"

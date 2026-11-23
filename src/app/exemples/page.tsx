@@ -29,7 +29,7 @@ export default function ExamplesPage() {
           <Link href="/" className="text-base font-bold">Eventia</Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />
-            <Link href="/create/wedding" className="rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white">
+            <Link href="/demande" className="rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white">
               Créer mon invitation
             </Link>
           </div>

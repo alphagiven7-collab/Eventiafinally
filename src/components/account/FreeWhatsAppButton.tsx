@@ -30,18 +30,36 @@ export function openAdminWhatsApp(message: string, phone: string) {
   return true;
 }
 
-export function useAdminWhatsApp() {
+export function useAdminWhatsAppState() {
   const [phone, setPhone] = useState(adminWhatsAppDigits);
+  const [loading, setLoading] = useState(isSupabaseReady());
 
   useEffect(() => {
     if (!isSupabaseReady()) return;
-    void createClient().rpc('admin_whatsapp').then(({ data }) => {
+
+    let cancelled = false;
+    void createClient().rpc('admin_whatsapp').then(({ data, error }) => {
+      if (cancelled) return;
+      if (error) console.error('Impossible de récupérer le numéro WhatsApp de l’admin:', error);
       const digits = digitsOnly(typeof data === 'string' ? data : '');
       if (digits) setPhone(digits);
+      setLoading(false);
+    }, (error: unknown) => {
+      if (cancelled) return;
+      console.error('Impossible de récupérer le numéro WhatsApp de l’admin:', error);
+      setLoading(false);
     });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  return phone;
+  return { phone, loading };
+}
+
+export function useAdminWhatsApp() {
+  return useAdminWhatsAppState().phone;
 }
 
 async function guestLimitForInvitationSlug(slug: string): Promise<number | null | undefined> {

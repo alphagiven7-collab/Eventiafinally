@@ -74,7 +74,7 @@ export default function HomePage() {
               Eventia vous permet de personnaliser votre invitation, de partager un lien personnel avec chaque invité et de suivre les réponses depuis votre tableau de bord. Préparez aussi les tables et les cartes d’entrée avec QR code pour le jour du mariage.
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
-              <Link href={user ? '/dashboard' : '/create/wedding'} className="inline-flex justify-center px-5 py-3 bg-violet-600 text-white rounded-2xl text-sm font-bold">
+              <Link href="/demande" className="inline-flex justify-center px-5 py-3 bg-violet-600 text-white rounded-2xl text-sm font-bold">
                 Créer mon invitation
               </Link>
               <Link href="/pricing" className="inline-flex justify-center px-5 py-3 bg-gradient-to-r from-[#25D366] to-[#128C7E] text-white shadow-md hover:brightness-105 rounded-2xl text-sm font-bold">

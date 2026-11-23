@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import InvitationExperience from '@/components/invitation/InvitationExperience';
 import { getEventBySlug } from '@/data/events';
 import { EventWithSettings, GuestStatus } from '@/types';
@@ -29,6 +29,20 @@ export default function InvitationView({
   const [usingOffline, setUsingOffline] = useState(false);
   const [offlineNote, setOfflineNote] = useState('');
   const [linkGuestName, setLinkGuestName] = useState('');
+  const trackedSlug = useRef('');
+
+  useEffect(() => {
+    if (trackedSlug.current === slug) return;
+    trackedSlug.current = slug;
+    if (!isSupabaseReady()) return;
+
+    void (async () => {
+      const { error } = await createClient().rpc('record_invitation_view', { p_slug: slug });
+      if (error) console.error('Impossible de comptabiliser la visite de l’invitation:', error);
+    })().catch((error: unknown) => {
+      console.error('Impossible de comptabiliser la visite de l’invitation:', error);
+    });
+  }, [slug]);
 
   // Charger l'événement — LOCAL FIRST pour une expérience instantanée (Mobile First)
   useEffect(() => {

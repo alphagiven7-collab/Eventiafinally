@@ -32,6 +32,8 @@ cp .env.example .env.local
 # 4. Initialiser la base de données
 # Dans Supabase Dashboard > SQL Editor > Exécuter le contenu de:
 # supabase/migrations/001_initial.sql
+# Pour activer les statistiques d'ouvertures sur une base déjà installée, exécuter aussi:
+# supabase/migrations/021_invitation_view_counts.sql
 
 # 5. Lancer le serveur de développement
 npm run dev

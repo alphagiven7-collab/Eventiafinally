@@ -9,7 +9,6 @@ import { createClient } from '@/lib/supabase/client';
 import { fetchInvitationBySlug, fetchInvitationStamp } from '@/lib/events/store';
 import { lookupGuestByToken, PublicGuest } from '@/lib/guests/store';
 import { readOfflineInvitation } from '@/lib/invitation/offline';
-import { cssColor } from '@/lib/invitation/appearance';
 import { Heart, Home } from 'lucide-react';
 
 export default function InvitationView({
@@ -31,57 +30,6 @@ export default function InvitationView({
   const [offlineNote, setOfflineNote] = useState('');
   const [linkGuestName, setLinkGuestName] = useState('');
   const trackedSlug = useRef('');
-
-  useEffect(() => {
-    if (!event) return;
-
-    const color = cssColor(event.branding?.primaryColor, '#5b21b6');
-    const themeColorMetas = Array.from(
-      document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'),
-    );
-    const previousColors = themeColorMetas.map((meta) => ({ meta, content: meta.content }));
-    const createdMeta = themeColorMetas.length === 0 ? document.createElement('meta') : null;
-    const previousBodyColor = document.body.style.backgroundColor;
-    const systemBarBackdrop = document.createElement('div');
-
-    systemBarBackdrop.setAttribute('aria-hidden', 'true');
-    systemBarBackdrop.style.cssText = [
-      'position:fixed',
-      'inset:auto 0 0',
-      'height:env(safe-area-inset-bottom, 0px)',
-      `background-color:${color}`,
-      'pointer-events:none',
-      'z-index:2147483647',
-    ].join(';');
-    document.body.style.backgroundColor = color;
-    document.body.appendChild(systemBarBackdrop);
-
-    if (createdMeta) {
-      createdMeta.name = 'theme-color';
-      createdMeta.content = color;
-      document.head.appendChild(createdMeta);
-    } else {
-      themeColorMetas.forEach((meta) => {
-        meta.content = color;
-      });
-    }
-
-    return () => {
-      systemBarBackdrop.remove();
-      if (document.body.style.backgroundColor === color) {
-        document.body.style.backgroundColor = previousBodyColor;
-      }
-
-      if (createdMeta) {
-        if (createdMeta.content === color) createdMeta.remove();
-        return;
-      }
-
-      previousColors.forEach(({ meta, content }) => {
-        if (meta.content === color) meta.content = content;
-      });
-    };
-  }, [event]);
 
   useEffect(() => {
     if (trackedSlug.current === slug) return;

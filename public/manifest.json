@@ -11,7 +11,6 @@
     "client_mode": "navigate-existing"
   },
   "background_color": "#FDFBF7",
-  "theme_color": "#7c3aed",
   "orientation": "portrait",
   "icons": [
     {

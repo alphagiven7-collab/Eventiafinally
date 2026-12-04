@@ -18,7 +18,6 @@ export function invitationManifest(slug: string, theme: InvitationAppTheme): Met
     scope: invitationPath,
     display: 'standalone',
     background_color: theme.backgroundColor,
-    theme_color: theme.primaryColor,
     orientation: 'portrait',
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

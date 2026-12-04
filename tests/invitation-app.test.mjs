@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { invitationManifest } from '../src/lib/pwa/invitation-manifest.ts';
 
-test('each invitation manifest uses its own title, route and custom colors', () => {
+test('each invitation manifest uses its own title and defers the system theme to the platform', () => {
   const manifest = invitationManifest('mariage-ana', {
     title: 'Ana & Marc',
     primaryColor: '#742C3B',
@@ -13,7 +13,7 @@ test('each invitation manifest uses its own title, route and custom colors', () 
   assert.equal(manifest.start_url, '/e/mariage-ana?source=pwa');
   assert.equal(manifest.scope, '/e/mariage-ana');
   assert.equal(manifest.name, 'Ana & Marc');
-  assert.equal(manifest.theme_color, '#742C3B');
+  assert.equal(manifest.theme_color, undefined);
   assert.equal(manifest.background_color, '#F1DDE0');
 });
 

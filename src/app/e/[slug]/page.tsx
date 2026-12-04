@@ -1,4 +1,4 @@
-import type { Metadata, Viewport } from 'next';
+import type { Metadata } from 'next';
 import { EventWithSettings } from '@/types';
 import { fetchInvitationShell } from '@/lib/events/store';
 import { createPublicClient } from '@/lib/supabase/public';
@@ -22,16 +22,6 @@ export async function generateMetadata({
       statusBarStyle: 'default',
     },
   };
-}
-
-export async function generateViewport({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}): Promise<Viewport> {
-  const { slug } = await params;
-  const theme = await getInvitationAppTheme(slug);
-  return { themeColor: theme.primaryColor, viewportFit: 'cover' };
 }
 
 function paintShell(event: EventWithSettings, slug: string): EventWithSettings {

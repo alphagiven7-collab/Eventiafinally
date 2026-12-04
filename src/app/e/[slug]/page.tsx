@@ -31,7 +31,7 @@ export async function generateViewport({
 }): Promise<Viewport> {
   const { slug } = await params;
   const theme = await getInvitationAppTheme(slug);
-  return { themeColor: theme.primaryColor };
+  return { themeColor: theme.primaryColor, viewportFit: 'cover' };
 }
 
 function paintShell(event: EventWithSettings, slug: string): EventWithSettings {

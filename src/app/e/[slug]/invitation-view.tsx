@@ -41,6 +41,20 @@ export default function InvitationView({
     );
     const previousColors = themeColorMetas.map((meta) => ({ meta, content: meta.content }));
     const createdMeta = themeColorMetas.length === 0 ? document.createElement('meta') : null;
+    const previousBodyColor = document.body.style.backgroundColor;
+    const systemBarBackdrop = document.createElement('div');
+
+    systemBarBackdrop.setAttribute('aria-hidden', 'true');
+    systemBarBackdrop.style.cssText = [
+      'position:fixed',
+      'inset:auto 0 0',
+      'height:env(safe-area-inset-bottom, 0px)',
+      `background-color:${color}`,
+      'pointer-events:none',
+      'z-index:2147483647',
+    ].join(';');
+    document.body.style.backgroundColor = color;
+    document.body.appendChild(systemBarBackdrop);
 
     if (createdMeta) {
       createdMeta.name = 'theme-color';
@@ -53,6 +67,11 @@ export default function InvitationView({
     }
 
     return () => {
+      systemBarBackdrop.remove();
+      if (document.body.style.backgroundColor === color) {
+        document.body.style.backgroundColor = previousBodyColor;
+      }
+
       if (createdMeta) {
         if (createdMeta.content === color) createdMeta.remove();
         return;

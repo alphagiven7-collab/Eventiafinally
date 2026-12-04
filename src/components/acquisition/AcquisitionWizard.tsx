@@ -891,6 +891,22 @@ export default function AcquisitionWizard() {
             {normalizeAcquisitionPhone(contact.phone) && (
               <p className="mt-1 text-xs text-gray-500">Numéro normalisé : {normalizeAcquisitionPhone(contact.phone)}</p>
             )}
+            <div className="mt-5 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/60">
+              <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">Quand pouvons-nous vous contacter ?</p>
+              <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">Indiquez le jour et l’heure qui vous conviennent. Ces précisions sont facultatives.</p>
+              <Field
+                label="Jour souhaité"
+                type="date"
+                value={answers.preferredContactDate}
+                onChange={(value) => setAnswer('preferredContactDate', value || undefined)}
+              />
+              <Field
+                label="Heure souhaitée"
+                type="time"
+                value={answers.preferredContactTime}
+                onChange={(value) => setAnswer('preferredContactTime', value || undefined)}
+              />
+            </div>
             <label className="mt-5 flex min-h-12 items-start gap-3 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
               <input
                 type="checkbox"

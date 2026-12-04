@@ -86,6 +86,8 @@ const briefLabels: Record<string, string> = {
   guestListPlan: 'Liste d’invités',
   guestNotes: 'Invités et tables',
   notes: 'Précisions',
+  preferredContactDate: 'Jour souhaité pour être contacté(e)',
+  preferredContactTime: 'Heure souhaitée pour être contacté(e)',
 };
 
 function leadOf(value: AcquisitionRequest['lead']): Lead | null {

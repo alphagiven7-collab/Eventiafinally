@@ -57,6 +57,25 @@ test('current quantity mode filters stale values from earlier selections', () =>
   assert.equal(brief.quantityMax, undefined);
 });
 
+test('quick requests keep valid preferred contact date and time', () => {
+  const parsed = schema.acquisitionAnswersSchema.safeParse({
+    preferredContactDate: '2027-06-12',
+    preferredContactTime: '16:30',
+  });
+  assert.equal(parsed.success, true);
+
+  const brief = schema.activeAcquisitionAnswers(parsed.data, 'quick');
+  assert.equal(brief.preferredContactDate, '2027-06-12');
+  assert.equal(brief.preferredContactTime, '16:30');
+});
+
+test('preferred contact date and time reject invalid values', () => {
+  assert.equal(schema.acquisitionAnswersSchema.safeParse({
+    preferredContactDate: '2027-02-31',
+    preferredContactTime: '25:70',
+  }).success, false);
+});
+
 test('answers for unrelated event types are excluded from the active brief', () => {
   const brief = schema.activeAcquisitionAnswers({
     eventType: 'birthday',

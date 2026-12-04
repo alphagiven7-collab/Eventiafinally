@@ -59,6 +59,14 @@ export const acquisitionAnswersSchema = z.object({
   guestNotes: boundedText(1000).optional(),
   notes: boundedText(2000).optional(),
   displayNames: boundedText(160).optional(),
+  preferredContactDate: z.string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine((value) => {
+      const date = new Date(`${value}T00:00:00.000Z`);
+      return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    })
+    .optional(),
+  preferredContactTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(),
   skippedSteps: z.array(boundedText(40)).max(40).optional(),
 }).strict();
 
@@ -87,6 +95,7 @@ export type AcquisitionSubmission = z.infer<typeof acquisitionSubmissionSchema>;
 const QUICK_ANSWER_KEYS = [
   'eventType', 'dateMode', 'eventDate', 'eventPeriod', 'city', 'cityUnknown', 'quantityMode', 'quantity',
   'people', 'couples', 'couplesUnknown', 'quantityMin', 'quantityMax', 'startTiming',
+  'preferredContactDate', 'preferredContactTime',
 ] as const;
 
 const STEP_ANSWER_KEYS: Record<string, readonly (keyof AcquisitionAnswers)[]> = {

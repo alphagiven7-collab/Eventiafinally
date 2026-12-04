@@ -1,9 +1,38 @@
+import type { Metadata, Viewport } from 'next';
 import { EventWithSettings } from '@/types';
 import { fetchInvitationShell } from '@/lib/events/store';
 import { createPublicClient } from '@/lib/supabase/public';
 import InvitationView from './invitation-view';
+import { getInvitationAppTheme } from '@/lib/pwa/invitation-app';
 
 export const revalidate = 60;
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const theme = await getInvitationAppTheme(slug);
+  return {
+    manifest: `/e/${encodeURIComponent(slug)}/manifest.webmanifest`,
+    appleWebApp: {
+      capable: true,
+      title: theme.title,
+      statusBarStyle: 'default',
+    },
+  };
+}
+
+export async function generateViewport({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Viewport> {
+  const { slug } = await params;
+  const theme = await getInvitationAppTheme(slug);
+  return { themeColor: theme.primaryColor };
+}
 
 function paintShell(event: EventWithSettings, slug: string): EventWithSettings {
   const remote = /^https:\/\//i.test(event.cover_image || '') ? event.cover_image || '' : '';

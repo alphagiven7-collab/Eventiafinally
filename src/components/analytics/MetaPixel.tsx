@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
-import { PIXEL_ID, trackPixel, trackPixelCustom } from '@/lib/analytics/pixel';
+import { initializePixel, PIXEL_ID, trackPixel, trackPixelCustom } from '@/lib/analytics/pixel';
 
 function clickEventFor(link: HTMLAnchorElement): (() => void) | null {
   const href = link.getAttribute('href') || '';
@@ -18,7 +18,29 @@ export default function MetaPixel() {
   const pathname = usePathname();
 
   useEffect(() => {
-    trackPixel('PageView');
+    let active = true;
+    const allowedOnRequestPage = () => {
+      if (pathname !== '/demande') return true;
+      try {
+        return window.localStorage.getItem('eventia-marketing-consent') === 'granted';
+      } catch {
+        return false;
+      }
+    };
+
+    const initialize = () => {
+      if (!active || !PIXEL_ID || !allowedOnRequestPage()) return;
+      initializePixel();
+      trackPixel('PageView');
+    };
+
+    const onConsentChange = () => initialize();
+    window.addEventListener('eventia-marketing-consent', onConsentChange);
+    initialize();
+    return () => {
+      active = false;
+      window.removeEventListener('eventia-marketing-consent', onConsentChange);
+    };
   }, [pathname]);
 
   useEffect(() => {

@@ -1,0 +1,150 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { createClient } from '@/lib/supabase/server';
+import { isSupabaseReady } from '@/config/supabase';
+import { activeAcquisitionAnswers, acquisitionSubmissionSchema, quantityInputFromAnswers } from '@/lib/acquisition/schema';
+import { calculateAcquisitionEstimate, ACQUISITION_PRICE_VERSION } from '@/lib/acquisition/pricing';
+import { normalizeAcquisitionPhone } from '@/lib/acquisition/phone';
+import { requireAcquisitionAdmin } from '@/lib/acquisition/server';
+
+const requestBodyLimit = 24 * 1024;
+const searchSchema = z.object({
+  status: z.enum(['new', 'contacted', 'discussion', 'accepted', 'lost']).optional(),
+  assignees: z.enum(['1']).optional(),
+});
+
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const parsedQuery = searchSchema.safeParse({
+    status: url.searchParams.get('status') || undefined,
+    assignees: url.searchParams.get('assignees') || undefined,
+  });
+  if (!parsedQuery.success) {
+    return NextResponse.json({ error: 'Filtres invalides.' }, { status: 400 });
+  }
+
+  const { supabase, response } = await requireAcquisitionAdmin();
+  if (response) return response;
+  if (!supabase) return NextResponse.json({ error: 'Service indisponible.' }, { status: 503 });
+
+  if (parsedQuery.data.assignees) {
+    const { data, error } = await supabase
+      .from('users')
+      .select('id, full_name, email, role')
+      .in('role', ['super_admin', 'staff'])
+      .order('full_name', { ascending: true })
+      .limit(100);
+    if (error) return NextResponse.json({ error: 'Impossible de charger l’équipe.' }, { status: 503 });
+    return NextResponse.json({ assignees: data || [] });
+  }
+
+  let query = supabase
+    .from('service_requests')
+    .select('id, lead_id, mode, brief, price_version, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional, commercial_status, production_status, payment_status, assigned_to, follow_up_at, submitted_at, lead:acquisition_leads!service_requests_lead_id_fkey(full_name, phone, phone_e164)')
+    .order('submitted_at', { ascending: false })
+    .limit(100);
+  if (parsedQuery.data.status) query = query.eq('commercial_status', parsedQuery.data.status);
+
+  const { data, error } = await query;
+  if (error) return NextResponse.json({ error: 'Impossible de charger les demandes.' }, { status: 503 });
+  return NextResponse.json({ requests: data || [] });
+}
+
+export async function POST(request: Request) {
+  const contentLength = Number(request.headers.get('content-length') || 0);
+  if (contentLength > requestBodyLimit) {
+    return NextResponse.json({ error: 'La demande dépasse la taille autorisée.' }, { status: 413 });
+  }
+  if (!isSupabaseReady()) {
+    return NextResponse.json({ error: 'La réception des demandes est momentanément indisponible.' }, { status: 503 });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Le formulaire transmis est illisible.' }, { status: 400 });
+  }
+
+  const parsed = acquisitionSubmissionSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({
+      error: 'Vérifiez les coordonnées et les informations du projet.',
+      fields: parsed.error.issues.map((issue) => issue.path.join('.')),
+    }, { status: 400 });
+  }
+
+  if (parsed.data.website) {
+    return NextResponse.json({ error: 'La demande n’a pas pu être vérifiée.' }, { status: 400 });
+  }
+
+  const phoneE164 = normalizeAcquisitionPhone(parsed.data.contact.phone);
+  if (!phoneE164) {
+    return NextResponse.json({ error: 'Saisissez un numéro international valide, par exemple +243 845 370 370.' }, { status: 400 });
+  }
+
+  const answers = activeAcquisitionAnswers(parsed.data.answers, parsed.data.mode);
+  if (!answers.skippedSteps?.includes('quantity')) {
+    if (answers.quantityMode === 'exact' && answers.quantity === undefined) {
+      return NextResponse.json({ error: 'Le nombre d’invitations est incomplet.' }, { status: 400 });
+    }
+    if (answers.quantityMode === 'range' && (answers.quantityMin === undefined || answers.quantityMax === undefined)) {
+      return NextResponse.json({ error: 'La fourchette d’invitations est incomplète.' }, { status: 400 });
+    }
+    if (
+      answers.quantityMode === 'people'
+      && (answers.people === undefined || (!answers.couplesUnknown && answers.couples === undefined))
+    ) {
+      return NextResponse.json({ error: 'Le nombre de personnes ou de couples est incomplet.' }, { status: 400 });
+    }
+  }
+  const quantity = quantityInputFromAnswers(answers);
+  const estimate = calculateAcquisitionEstimate(quantity);
+  if (!estimate) {
+    return NextResponse.json({ error: 'Vérifiez le nombre d’invitations, de personnes ou de couples.' }, { status: 400 });
+  }
+
+  const brief = answers;
+  const byteLength = new TextEncoder().encode(JSON.stringify(brief)).byteLength;
+  if (byteLength > 16 * 1024) {
+    return NextResponse.json({ error: 'Le texte du projet dépasse la taille autorisée.' }, { status: 413 });
+  }
+
+  try {
+    const { supabase } = await createClient();
+    const { data, error } = await supabase.rpc('submit_acquisition_request', {
+      p_idempotency_key: parsed.data.idempotencyKey,
+      p_full_name: parsed.data.contact.name,
+      p_phone: parsed.data.contact.phone,
+      p_phone_e164: phoneE164,
+      p_consent: parsed.data.contact.consent,
+      p_mode: parsed.data.mode,
+      p_brief: brief,
+      p_quantity_min: estimate.quantityMin,
+      p_quantity_max: estimate.quantityMax,
+      p_provisional: estimate.provisional,
+      p_utm: parsed.data.utm,
+      p_website: parsed.data.website || '',
+    });
+
+    if (error) {
+      if (error.message.includes('rate_limited')) {
+        return NextResponse.json({ error: 'Plusieurs demandes ont été reçues depuis ce numéro récemment. Réessayez un peu plus tard.' }, { status: 429 });
+      }
+      return NextResponse.json({ error: 'Votre demande n’a pas pu être enregistrée. Vos réponses sont conservées ; réessayez.' }, { status: 503 });
+    }
+
+    const submitted = Array.isArray(data) ? data[0] : data;
+    if (!submitted?.request_id || !submitted?.request_reference) {
+      return NextResponse.json({ error: 'La confirmation de réception est indisponible. Réessayez sans fermer cette page.' }, { status: 503 });
+    }
+
+    return NextResponse.json({
+      requestId: submitted.request_id,
+      reference: submitted.request_reference,
+      priceVersion: ACQUISITION_PRICE_VERSION,
+    }, { status: 201 });
+  } catch {
+    return NextResponse.json({ error: 'La connexion à la base a échoué. Vos réponses sont conservées ; réessayez.' }, { status: 503 });
+  }
+}

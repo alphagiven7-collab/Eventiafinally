@@ -332,9 +332,10 @@ function GuestManagementContent() {
         if (chosen) setSelectedEventId(chosen.id);
         else if (available.length > 0) setSelectedEventId(available[0].id);
         if (params.get('tab') === 'rsvps') setActiveTab('rsvps');
-        if (params.get('tool') === 'add') {
+        const requestedTool = params.get('tool');
+        if (requestedTool === 'add' || requestedTool === 'import') {
           setActiveTab('guests');
-          setOpenTool('add');
+          setOpenTool(requestedTool);
         }
       } catch {}
       setLoading(false);

@@ -402,8 +402,8 @@ function EventsView() {
                       <Button size="small" type="primary" icon={<EditOutlined />}>Modifier</Button>
                     </Link>
                   )}
-                  <Link href={`/dashboard/invites?event=${encodeURIComponent(event.id)}`}>
-                    <Button size="small" icon={<TeamOutlined />} aria-label="Invités" />
+                  <Link href={`/dashboard/invites?event=${encodeURIComponent(event.id)}&tool=import`}>
+                    <Button size="small" icon={<TeamOutlined />} aria-label="Importer une liste d’invités" title="Importer une liste d’invités" />
                   </Link>
                   <Dropdown menu={{ items: menuFor(event) }} trigger={['click']} disabled={busy}>
                     <Button size="small" icon={<MoreOutlined />} aria-label="Plus d’actions" />

@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const ts = require('typescript');
+require.extensions['.ts'] = (module, filename) => {
+  const source = readFileSync(filename, 'utf8');
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  module._compile(transpiled, filename);
+};
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const schema = require(resolve(root, 'src/lib/acquisition/schema.ts'));
+const { normalizeAcquisitionPhone } = require(resolve(root, 'src/lib/acquisition/phone.ts'));
+
+test('quick requests remove complete-only and skipped answers', () => {
+  const brief = schema.activeAcquisitionAnswers({
+    eventType: 'wedding',
+    dateMode: 'exact',
+    eventDate: '2027-05-01',
+    city: 'Kinshasa',
+    quantityMode: 'people',
+    people: 250,
+    couples: 90,
+    model: 'photos',
+    invitationText: 'Private draft text',
+    skippedSteps: ['city'],
+  }, 'quick');
+
+  assert.equal(brief.city, undefined);
+  assert.equal(brief.quantity, undefined);
+  assert.equal(brief.model, undefined);
+  assert.equal(brief.invitationText, undefined);
+  assert.deepEqual(brief.skippedSteps, ['city']);
+});
+
+test('current quantity mode filters stale values from earlier selections', () => {
+  const brief = schema.activeAcquisitionAnswers({
+    quantityMode: 'people',
+    quantity: 100,
+    people: 250,
+    couples: 90,
+    quantityMin: 50,
+    quantityMax: 300,
+  }, 'full');
+
+  assert.equal(brief.people, 250);
+  assert.equal(brief.couples, 90);
+  assert.equal(brief.quantity, undefined);
+  assert.equal(brief.quantityMin, undefined);
+  assert.equal(brief.quantityMax, undefined);
+});
+
+test('answers for unrelated event types are excluded from the active brief', () => {
+  const brief = schema.activeAcquisitionAnswers({
+    eventType: 'birthday',
+    ceremonies: ['civil'],
+    venues: [
+      { ceremony: 'civil', name: 'Old venue' },
+      { ceremony: 'principal', name: 'Birthday venue' },
+    ],
+    organization: 'Old conference',
+    age: 30,
+  }, 'full');
+
+  assert.equal(brief.ceremonies, undefined);
+  assert.equal(brief.organization, undefined);
+  assert.equal(brief.age, 30);
+  assert.deepEqual(brief.venues, [{ ceremony: 'principal', name: 'Birthday venue' }]);
+});
+
+test('local recovery keeps only the non-sensitive allowlist', () => {
+  const draft = schema.answersForLocalDraft({
+    eventType: 'wedding',
+    eventDate: '2027-05-01',
+    city: 'Kinshasa',
+    quantityMode: 'exact',
+    quantity: 100,
+    displayNames: 'Names to print',
+    invitationText: 'Private free text',
+    skippedSteps: ['city'],
+  });
+
+  assert.deepEqual(Object.keys(draft).sort(), ['eventDate', 'eventType', 'quantity', 'quantityMode', 'skippedSteps']);
+  assert.equal('city' in draft, false);
+  assert.equal('displayNames' in draft, false);
+  assert.equal('invitationText' in draft, false);
+});
+
+test('normalizes common DRC phone formats without accepting ambiguous values', () => {
+  assert.equal(normalizeAcquisitionPhone('+243 845 370 370'), '+243845370370');
+  assert.equal(normalizeAcquisitionPhone('0845 370 370'), '+243845370370');
+  assert.equal(normalizeAcquisitionPhone('845370370'), '+243845370370');
+  assert.equal(normalizeAcquisitionPhone('+33 6 12 34 56 78'), '+33612345678');
+  assert.equal(normalizeAcquisitionPhone('0845'), null);
+});

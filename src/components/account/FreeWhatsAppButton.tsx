@@ -74,7 +74,7 @@ export default function FreeWhatsAppButton() {
   const pathname = usePathname();
 
   // L’accueil possède son propre bouton de contact avec une bulle d’aide.
-  if (pathname === '/') return null;
+  if (pathname === '/' || pathname === '/demande') return null;
 
   return <ContextualWhatsAppButton key={pathname} />;
 }

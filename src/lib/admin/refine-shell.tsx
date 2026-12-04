@@ -6,7 +6,7 @@ import { dataProvider } from '@refinedev/supabase';
 import { ThemedLayout, ThemedTitle, useNotificationProvider } from '@refinedev/antd';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import frFR from 'antd/locale/fr_FR';
-import { BarChartOutlined, CalendarOutlined, DashboardOutlined, TeamOutlined } from '@ant-design/icons';
+import { BarChartOutlined, CalendarOutlined, DashboardOutlined, MessageOutlined, TeamOutlined } from '@ant-design/icons';
 import type { AuthProvider } from '@refinedev/core';
 import { createClient } from '@/lib/supabase/client';
 import { isSupabaseReady } from '@/config/supabase';
@@ -85,6 +85,12 @@ function AdminRefine({ children }: { children: React.ReactNode }) {
           name: 'visites',
           list: '/admin/visites',
           meta: { label: 'Clics invitations', icon: <BarChartOutlined /> },
+        },
+        {
+          name: 'demandes',
+          list: '/admin/demandes',
+          show: '/admin/demandes/show/:id',
+          meta: { label: 'Demandes clients', icon: <MessageOutlined /> },
         },
       ]}
       options={{ syncWithLocation: false, warnWhenUnsavedChanges: false }}

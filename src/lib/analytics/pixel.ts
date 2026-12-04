@@ -1,8 +1,14 @@
-type Fbq = (...args: unknown[]) => void;
+type Fbq = ((...args: unknown[]) => void) & {
+  callMethod?: (...args: unknown[]) => void;
+  queue?: unknown[][];
+  loaded?: boolean;
+  version?: string;
+};
 
 declare global {
   interface Window {
     fbq?: Fbq;
+    _fbq?: Fbq;
   }
 }
 
@@ -13,10 +19,37 @@ export const PIXEL_ID = /^\d{5,20}$/.test(process.env.NEXT_PUBLIC_FB_PIXEL_ID ||
   ? (process.env.NEXT_PUBLIC_FB_PIXEL_ID as string)
   : DEFAULT_PIXEL_ID;
 
+export function initializePixel() {
+  if (!PIXEL_ID || typeof window === 'undefined' || window.fbq) return;
+
+  const fbq: Fbq = (...args) => {
+    if (fbq.callMethod) fbq.callMethod(...args);
+    else fbq.queue?.push(args);
+  };
+  fbq.queue = [];
+  fbq.loaded = true;
+  fbq.version = '2.0';
+  window.fbq = fbq;
+  window._fbq = fbq;
+
+  const script = document.createElement('script');
+  script.async = true;
+  script.src = 'https://connect.facebook.net/en_US/fbevents.js';
+  document.head.appendChild(script);
+  fbq('init', PIXEL_ID);
+}
+
 function send(kind: 'track' | 'trackCustom', name: string, params?: Record<string, unknown>) {
   if (!PIXEL_ID || typeof window === 'undefined' || typeof window.fbq !== 'function') return;
   // Les pages d'administration ne comptent jamais dans les statistiques publicitaires.
   if (window.location.pathname.startsWith('/admin')) return;
+  if (window.location.pathname === '/demande') {
+    try {
+      if (window.localStorage.getItem('eventia-marketing-consent') !== 'granted') return;
+    } catch {
+      return;
+    }
+  }
   try {
     window.fbq(kind, name, params);
   } catch {

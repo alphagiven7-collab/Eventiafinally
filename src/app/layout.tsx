@@ -8,7 +8,6 @@ import { ToastProvider } from '@/components/ui/toast';
 import { PWAActivator } from '@/providers/pwa-activator';
 import FreeWhatsAppButton from '@/components/account/FreeWhatsAppButton';
 import MetaPixel from '@/components/analytics/MetaPixel';
-import { PIXEL_ID, pixelBootstrap } from '@/lib/analytics/pixel';
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://eventiafinally.vercel.app'),
@@ -43,7 +42,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
   themeColor: '#7c3aed',
 };
 
@@ -74,7 +72,6 @@ export default function RootLayout({
           }}
         />
         <link rel="apple-touch-startup-image" href="/icons/apple-touch-icon.png" />
-        {PIXEL_ID && <script dangerouslySetInnerHTML={{ __html: pixelBootstrap(PIXEL_ID) }} />}
       </head>
       <body className="h-full antialiased flex flex-col bg-gray-50 dark:bg-gray-900">
         <I18nProvider>

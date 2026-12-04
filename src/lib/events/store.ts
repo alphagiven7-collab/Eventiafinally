@@ -209,7 +209,7 @@ export async function fetchInvitationShell(
 ): Promise<EventWithSettings | null> {
   const { data, error } = await supabase
     .from('events')
-    .select('id, user_id, slug, title, subtitle, event_type, event_date, event_time, location, address, description, cover_image, is_published, is_blocked, created_at, updated_at')
+    .select('id, user_id, slug, title, subtitle, event_type, event_date, event_time, location, address, description, cover_image, is_published, is_blocked, created_at, updated_at, event_settings(branding)')
     .eq('slug', slug)
     .maybeSingle();
   if (error || !data) return null;

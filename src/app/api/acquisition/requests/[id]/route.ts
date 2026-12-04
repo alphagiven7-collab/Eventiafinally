@@ -1,0 +1,84 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { requireAcquisitionAdmin } from '@/lib/acquisition/server';
+
+const uuidSchema = z.string().uuid();
+const updateSchema = z.object({
+  commercialStatus: z.enum(['new', 'contacted', 'discussion', 'accepted', 'lost']).optional(),
+  productionStatus: z.enum(['not_started', 'draft_presented', 'in_design', 'finalized']).optional(),
+  paymentStatus: z.enum(['not_received', 'deposit_received', 'paid']).optional(),
+  assignedTo: z.string().uuid().nullable().optional(),
+  followUpAt: z.string().datetime().nullable().optional(),
+  note: z.string().trim().max(2000).optional(),
+}).strict().refine((value) => Object.values(value).some((item) => item !== undefined && item !== ''), {
+  message: 'Aucune modification à enregistrer.',
+});
+
+type RouteContext = { params: Promise<{ id: string }> };
+
+export async function GET(_request: Request, { params }: RouteContext) {
+  const { id } = await params;
+  if (!uuidSchema.safeParse(id).success) {
+    return NextResponse.json({ error: 'Demande introuvable.' }, { status: 404 });
+  }
+
+  const { supabase, response } = await requireAcquisitionAdmin();
+  if (response) return response;
+  if (!supabase) return NextResponse.json({ error: 'Service indisponible.' }, { status: 503 });
+
+  const { data, error } = await supabase
+    .from('service_requests')
+    .select('id, lead_id, mode, brief, price_version, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional, commercial_status, production_status, payment_status, assigned_to, follow_up_at, submitted_at, lead:acquisition_leads!service_requests_lead_id_fkey(full_name, phone, phone_e164)')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) return NextResponse.json({ error: 'Impossible de charger cette demande.' }, { status: 503 });
+  if (!data) return NextResponse.json({ error: 'Demande introuvable.' }, { status: 404 });
+
+  const { data: activities, error: activityError } = await supabase
+    .from('request_activities')
+    .select('id, actor_id, activity_type, message, details, created_at')
+    .eq('request_id', id)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (activityError) return NextResponse.json({ error: 'Impossible de charger le suivi de cette demande.' }, { status: 503 });
+
+  return NextResponse.json({ request: data, activities: activities || [] });
+}
+
+export async function PATCH(request: Request, { params }: RouteContext) {
+  const { id } = await params;
+  if (!uuidSchema.safeParse(id).success) {
+    return NextResponse.json({ error: 'Demande introuvable.' }, { status: 404 });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'La modification transmise est illisible.' }, { status: 400 });
+  }
+  const parsed = updateSchema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: 'Vérifiez les informations à enregistrer.' }, { status: 400 });
+
+  const { supabase, response } = await requireAcquisitionAdmin();
+  if (response) return response;
+  if (!supabase) return NextResponse.json({ error: 'Service indisponible.' }, { status: 503 });
+
+  const { note, ...statusChanges } = parsed.data;
+  const changes = {
+    ...(statusChanges.commercialStatus !== undefined ? { commercial_status: statusChanges.commercialStatus } : {}),
+    ...(statusChanges.productionStatus !== undefined ? { production_status: statusChanges.productionStatus } : {}),
+    ...(statusChanges.paymentStatus !== undefined ? { payment_status: statusChanges.paymentStatus } : {}),
+    ...(statusChanges.assignedTo !== undefined ? { assigned_to: statusChanges.assignedTo } : {}),
+    ...(statusChanges.followUpAt !== undefined ? { follow_up_at: statusChanges.followUpAt } : {}),
+  };
+  const { data, error } = await supabase.rpc('update_acquisition_request', {
+    p_request_id: id,
+    p_changes: changes,
+    p_note: note?.trim() || null,
+  });
+  if (error) return NextResponse.json({ error: 'Impossible d’enregistrer le suivi de cette demande.' }, { status: 503 });
+  if (data !== true) return NextResponse.json({ error: 'Demande introuvable.' }, { status: 404 });
+
+  return NextResponse.json({ ok: true });
+}

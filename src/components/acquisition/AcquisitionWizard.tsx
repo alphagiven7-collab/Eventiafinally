@@ -26,9 +26,8 @@ import { trackPixel, trackPixelCustom, trackPixelOnce } from '@/lib/analytics/pi
 
 type Mode = 'quick' | 'full';
 type Step =
-  | 'date' | 'city' | 'quantity' | 'price'
-  | 'venues' | 'style' | 'photos' | 'message'
-  | 'program' | 'dress' | 'drinks' | 'music' | 'rsvp' | 'guests' | 'notes' | 'contact';
+  | 'date' | 'city' | 'quantity'
+  | 'venues' | 'style' | 'eventDetails' | 'guestDetails' | 'contact';
 
 type ContactDetails = { name: string; phone: string; consent: boolean };
 type UTM = { source?: string; medium?: string; campaign?: string; content?: string; term?: string };
@@ -47,18 +46,10 @@ const questionTitles: Record<Step, string> = {
   date: 'Quand aura lieu votre mariage ?',
   city: 'Dans quelle ville aura-t-il lieu ?',
   quantity: 'Combien d’invitations prévoir ?',
-  price: 'Votre estimation',
   venues: 'Où se déroulera votre mariage ?',
-  style: 'Quel style vous plaît ?',
-  photos: 'Vos photos',
-  message: 'Un message à transmettre ?',
-  program: 'Quel sera le programme ?',
-  dress: 'Une tenue à préciser ?',
-  drinks: 'Quelles boissons avez-vous prévues ?',
-  music: 'Une musique particulière ?',
-  rsvp: 'Quand vos invités devront-ils répondre ?',
-  guests: 'Votre liste d’invités',
-  notes: 'Autres précisions',
+  style: 'Quel style et quel message vous ressemblent ?',
+  eventDetails: 'Quels détails de la journée souhaitez-vous ajouter ?',
+  guestDetails: 'Comment souhaitez-vous gérer les réponses et invités ?',
   contact: 'Comment pouvons-nous vous recontacter ?',
 };
 
@@ -66,40 +57,29 @@ const editorial: Record<Step, { title: string; body: string; art: 'wedding' | 'c
   date: { title: 'Votre projet avance à votre rythme.', body: 'La date peut être précisée plus tard.', art: 'calendar' },
   city: { title: 'Les informations utiles à vos invités.', body: 'La ville aidera à préparer votre invitation.', art: 'calendar' },
   quantity: { title: 'Une estimation adaptée à votre réception.', body: 'Un nombre approximatif suffit pour commencer.', art: 'guests' },
-  price: { title: 'Le tarif, avant de vous décider.', body: 'L’estimation ne vous engage pas.', art: 'share' },
   venues: { title: 'Lieux et horaires de votre mariage.', body: 'Les détails peuvent être ajoutés plus tard.', art: 'calendar' },
   style: { title: 'Un style qui vous ressemble.', body: 'Le concepteur pourra vous accompagner dans votre choix.', art: 'photos' },
-  photos: { title: 'Vos photos, au bon moment.', body: 'Elles pourront être transmises au concepteur après votre demande.', art: 'photos' },
-  message: { title: 'Un message pour vos invités.', body: 'Vous pourrez aussi le préparer plus tard.', art: 'welcome' },
-  program: { title: 'Le programme de votre journée.', body: 'Il pourra être complété après votre demande.', art: 'calendar' },
-  dress: { title: 'Une tenue à indiquer ?', body: 'Cette information est facultative.', art: 'photos' },
-  drinks: { title: 'L’accueil de vos invités.', body: 'Les boissons peuvent être précisées plus tard.', art: 'guests' },
-  music: { title: 'La musique de votre mariage.', body: 'Vous pourrez partager un titre ou une préférence.', art: 'photos' },
-  rsvp: { title: 'Les réponses de vos invités.', body: 'La date limite peut être fixée plus tard.', art: 'guests' },
-  guests: { title: 'Votre liste reste privée.', body: 'Elle pourra être transmise au concepteur après votre demande.', art: 'guests' },
-  notes: { title: 'Un dernier détail à partager ?', body: 'Cette étape est facultative.', art: 'welcome' },
+  eventDetails: { title: 'Les détails qui donneront le ton.', body: 'Ajoutez seulement les éléments déjà connus.', art: 'calendar' },
+  guestDetails: { title: 'Les réponses de vos invités.', body: 'La liste et les modalités peuvent être précisées plus tard.', art: 'guests' },
   contact: { title: 'La suite, à votre choix.', body: 'Envoyez votre demande pour être recontacté(e).', art: 'welcome' },
 };
 
 const narrationForStep: Partial<Record<Step | 'home', string>> = {
   home: 'welcome',
   quantity: 'quantity',
-  price: 'price',
   venues: 'venues',
   style: 'personalization',
-  guests: 'guests',
+  guestDetails: 'guests',
   contact: 'contact',
 };
 
 function stepsFor(mode: Mode): Step[] {
   return [
-    'date', 'city', 'quantity', 'price',
+    'date', 'city', 'quantity',
     ...(mode === 'full'
       ? [
           'venues' as const,
-          'style' as const, 'photos' as const, 'message' as const, 'program' as const,
-          'dress' as const, 'drinks' as const, 'music' as const, 'rsvp' as const,
-          'guests' as const, 'notes' as const,
+          'style' as const, 'eventDetails' as const, 'guestDetails' as const,
         ]
       : []),
     'contact',
@@ -278,10 +258,6 @@ function WhatsAppAction() {
         className="relative flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#25D366] to-[#128C7E] text-white shadow-xl shadow-emerald-600/30 transition hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 active:scale-95"
       >
         <WhatsAppGlyph className="h-7 w-7" />
-        <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4" aria-hidden="true">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
-          <span className="relative inline-flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-bold text-white">1</span>
-        </span>
       </a>
     </div>
   );
@@ -325,17 +301,22 @@ function MarketingConsent({ onChanged }: { onChanged: () => void }) {
   }
 
   return (
-    <div className="mt-5 rounded-xl border border-gray-200 bg-white p-4 text-xs leading-relaxed text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400">
-      <p>La mesure publicitaire est facultative. Vos coordonnées et le détail de votre projet ne sont jamais transmis au Pixel.</p>
-      <div className="mt-3 flex flex-wrap gap-3">
-        <button type="button" onClick={() => choose('granted')} className="min-h-10 rounded-lg bg-violet-600 px-3 font-semibold text-white">
-          Autoriser la mesure
-        </button>
-        <button type="button" onClick={() => choose('denied')} className="min-h-10 rounded-lg px-2 font-semibold text-gray-600 underline dark:text-gray-300">
-          Continuer sans suivi
-        </button>
+    <details className="mt-5 rounded-xl border border-gray-200 bg-white text-xs leading-relaxed text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400">
+      <summary className="flex min-h-11 cursor-pointer items-center px-4 py-2 font-medium">
+        Préférences de mesure publicitaire
+      </summary>
+      <div className="border-t border-gray-100 p-4 dark:border-gray-800">
+        <p>La mesure est facultative. Vos coordonnées et le détail du projet ne sont jamais transmis au Pixel.</p>
+        <div className="mt-3 flex flex-wrap gap-3">
+          <button type="button" onClick={() => choose('granted')} className="min-h-10 rounded-lg bg-violet-600 px-3 font-semibold text-white">
+            Autoriser la mesure
+          </button>
+          <button type="button" onClick={() => choose('denied')} className="min-h-10 rounded-lg px-2 font-semibold text-gray-600 underline dark:text-gray-300">
+            Refuser
+          </button>
+        </div>
       </div>
-    </div>
+    </details>
   );
 }
 
@@ -440,7 +421,11 @@ export default function AcquisitionWizard() {
 
   const begin = (selectedMode: Mode) => {
     setMode(selectedMode);
-    setAnswers((current) => ({ ...current, eventType: 'wedding' }));
+    setAnswers((current) => ({
+      ...current,
+      eventType: 'wedding',
+      quantityMode: current.quantityMode ?? 'unknown',
+    }));
     setStep('date');
     history.current = [];
     trackPixelCustom('AcquisitionRouteSelected', { route: selectedMode });
@@ -479,13 +464,9 @@ export default function AcquisitionWizard() {
         return;
       }
       if (!answers.quantityMode) {
-        setError('Choisissez une estimation ou indiquez que la quantité est inconnue.');
+        setError('Indiquez le nombre d’invitations ou choisissez « Je ne sais pas encore ».');
         return;
       }
-      trackPixelCustom('AcquisitionEstimateViewed', {
-        quantity_known: estimate?.quantityMin !== null,
-        quantity_range: estimate?.quantityMin !== estimate?.quantityMax,
-      });
     }
     if (step === 'date' && answers.dateMode === 'exact' && !answers.eventDate) {
       setError('Choisissez une date ou indiquez qu’elle n’est pas encore fixée.');
@@ -526,12 +507,10 @@ export default function AcquisitionWizard() {
 
   const skip = () => {
     if (step === 'contact' || modeSteps.length === 0) return;
-    if (step !== 'price') {
-      setAnswers((current) => ({
-        ...current,
-        skippedSteps: [...new Set([...(current.skippedSteps || []), step])],
-      }));
-    }
+    setAnswers((current) => ({
+      ...current,
+      skippedSteps: [...new Set([...(current.skippedSteps || []), step])],
+    }));
     setError('');
     trackPixelCustom('AcquisitionStepCompleted', { step_id: step, skipped: true });
     if (history.current.at(-1) === 'contact') {
@@ -557,7 +536,7 @@ export default function AcquisitionWizard() {
     setStep(target);
   };
 
-  const updateVenue = (field: 'date' | 'time' | 'name' | 'address' | 'gpsUrl', value: string) => {
+  const updateVenue = (field: 'time' | 'name' | 'address' | 'gpsUrl', value: string) => {
     const current = (answers.venues || []).find((venue) => venue.ceremony === 'principal') || { ceremony: 'principal' };
     const clean = value.trim();
     setAnswer('venues', [{ ...current, [field]: clean || undefined }]);
@@ -612,6 +591,10 @@ export default function AcquisitionWizard() {
       }
 
       setCompletedReference(result.reference);
+      trackPixelCustom('AcquisitionEstimateViewed', {
+        quantity_known: estimate?.quantityMin !== null && estimate?.quantityMin !== undefined,
+        quantity_range: Boolean(estimate && estimate.quantityMin !== estimate.quantityMax),
+      });
       try {
         window.sessionStorage.removeItem(STORAGE_KEY);
       } catch {
@@ -661,7 +644,7 @@ export default function AcquisitionWizard() {
       : formatAcquisitionUsd(totalMin);
     return (
       <div className="rounded-3xl border border-gray-200 bg-white p-6 dark:border-gray-700 dark:bg-gray-900">
-        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Estimation indicative</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Montant calculé</p>
         <p className="mt-2 text-4xl font-extrabold tracking-tight text-violet-700 dark:text-violet-300">{total}</p>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
           {isRange
@@ -744,10 +727,7 @@ export default function AcquisitionWizard() {
           return (
             <fieldset key={ceremony} className="rounded-2xl border border-gray-200 p-4 dark:border-gray-700">
               <legend className="px-2 text-sm font-bold">{labels[ceremony] || ceremony}</legend>
-              <div className="grid gap-x-4 sm:grid-cols-2">
-                <Field label="Date" type="date" value={venue.date} onChange={(value) => updateVenue('date', value)} />
-                <Field label="Heure" type="time" value={venue.time} onChange={(value) => updateVenue('time', value)} />
-              </div>
+              <Field label="Heure" type="time" value={venue.time} onChange={(value) => updateVenue('time', value)} />
               <Field label="Nom du lieu" value={venue.name} onChange={(value) => updateVenue('name', value)} />
               <Field label="Adresse ou repère" value={venue.address} onChange={(value) => updateVenue('address', value)} />
               <Field label="Lien GPS, si disponible" type="url" value={venue.gpsUrl} onChange={(value) => updateVenue('gpsUrl', value)} placeholder="https://" />
@@ -795,16 +775,6 @@ export default function AcquisitionWizard() {
         );
       case 'quantity':
         return renderQuantity();
-      case 'price':
-        return (
-          <>
-            {renderPrice()}
-            <div className="mt-4 rounded-xl bg-violet-50 p-4 text-sm leading-relaxed text-violet-950 dark:bg-violet-950/40 dark:text-violet-100">
-              <p>Le tarif de conception est de 0,40 $ par invitation. Il comprend une invitation personnalisée et les outils de gestion présentés ci-dessous.</p>
-              <p className="mt-2">Cette estimation n’est ni une facture ni une commande. Les modalités vous seront expliquées avant tout engagement.</p>
-            </div>
-          </>
-        );
       case 'venues':
         return renderVenues();
       case 'style':
@@ -834,79 +804,106 @@ export default function AcquisitionWizard() {
               ))}
             </div>
             <Field label="Ou mes couleurs, avec mes mots" value={answers.colors && !COLOR_HARMONIES.slice(0, 3).some((palette) => palette.name === answers.colors) ? answers.colors : ''} onChange={(value) => setAnswer('colors', value || undefined)} placeholder="Par exemple : mauve et crème" />
+            <details className="mt-4 rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
+              <summary className="flex min-h-11 cursor-pointer items-center px-4 py-2 text-sm font-medium">
+                Ajouter les prénoms et un message (facultatif)
+              </summary>
+              <div className="border-t border-gray-100 px-4 pb-4 dark:border-gray-800">
+                <Field
+                  label="Prénoms à afficher sur l’invitation"
+                  value={answers.displayNames}
+                  onChange={(value) => setAnswer('displayNames', value || undefined)}
+                  placeholder="Prénoms des mariés"
+                />
+                <TextArea label="Votre texte, si vous l’avez déjà" value={answers.invitationText} onChange={(value) => setAnswer('invitationText', value || undefined)} maxLength={3000} />
+                <p className="mt-2 text-xs text-gray-500">Vous pouvez aussi confier sa rédaction au concepteur.</p>
+              </div>
+            </details>
+            <p className="mt-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400">Les photos pourront être transmises au concepteur après l’envoi de la demande.</p>
           </div>
         );
-      case 'photos':
+      case 'eventDetails':
         return (
-          <div className="rounded-2xl border border-violet-100 bg-violet-50 p-5 text-sm leading-relaxed text-violet-950 dark:border-violet-900 dark:bg-violet-950/30 dark:text-violet-100">
-            Vous pourrez transmettre votre photo principale et votre galerie au concepteur après l’envoi de la demande. Le téléversement privé n’est pas disponible pour le moment ; aucun fichier ne sera envoyé depuis ce formulaire.
+          <div className="space-y-3">
+            <p className="text-sm text-gray-600 dark:text-gray-300">Remplissez uniquement les rubriques déjà décidées ; vous pourrez les compléter plus tard.</p>
+            <details className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
+              <summary className="flex min-h-12 cursor-pointer items-center px-4 py-3 text-sm font-medium">Programme</summary>
+              <div className="border-t border-gray-100 px-4 pb-4 dark:border-gray-800">
+                <TextArea label="Horaires et activités" value={answers.program} onChange={(value) => setAnswer('program', value || undefined)} maxLength={3000} />
+              </div>
+            </details>
+            <details className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
+              <summary className="flex min-h-12 cursor-pointer items-center px-4 py-3 text-sm font-medium">Tenue et boissons</summary>
+              <div className="border-t border-gray-100 px-4 pb-4 dark:border-gray-800">
+                <Field label="Tenue, dress code ou couleurs" value={answers.dressCode} onChange={(value) => setAnswer('dressCode', value || undefined)} placeholder="Facultatif" />
+                <TextArea label="Boissons prévues" value={answers.drinks} onChange={(value) => setAnswer('drinks', value || undefined)} maxLength={1000} />
+              </div>
+            </details>
+            <details className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
+              <summary className="flex min-h-12 cursor-pointer items-center px-4 py-3 text-sm font-medium">Musique</summary>
+              <div className="border-t border-gray-100 px-4 pb-4 dark:border-gray-800">
+                <Field label="Titre, artiste ou préférence musicale" value={answers.music} onChange={(value) => setAnswer('music', value || undefined)} placeholder="Facultatif" />
+              </div>
+            </details>
           </div>
         );
-      case 'message':
+      case 'guestDetails':
         return (
-          <>
-            <TextArea label="Votre texte, si vous l’avez déjà" value={answers.invitationText} onChange={(value) => setAnswer('invitationText', value || undefined)} maxLength={3000} />
-            <p className="mt-2 text-xs text-gray-500">Vous pouvez aussi confier sa rédaction au concepteur.</p>
-          </>
+          <div className="space-y-3">
+            <Field label="Date limite de confirmation" type="date" value={answers.rsvpDeadline} onChange={(value) => setAnswer('rsvpDeadline', value || undefined)} />
+            <details className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
+              <summary className="flex min-h-12 cursor-pointer items-center px-4 py-3 text-sm font-medium">Liste des invités et tables (facultatif)</summary>
+              <div className="border-t border-gray-100 p-4 dark:border-gray-800">
+                <div className="space-y-2">
+                  {[
+                    ['ready', 'Ma liste est prête'],
+                    ['later', 'À transmettre plus tard'],
+                    ['not_needed', 'Non nécessaire'],
+                  ].map(([value, label]) => (
+                    <Choice key={value} title={label} selected={answers.guestListPlan === value} onClick={() => setAnswer('guestListPlan', value as NonNullable<AcquisitionAnswers['guestListPlan']>)} />
+                  ))}
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-gray-500">La liste et le plan de tables pourront être transmis au concepteur de manière privée après votre demande.</p>
+                <TextArea label="Précisions" value={answers.guestNotes} onChange={(value) => setAnswer('guestNotes', value || undefined)} maxLength={1000} />
+              </div>
+            </details>
+            <details className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
+              <summary className="flex min-h-12 cursor-pointer items-center px-4 py-3 text-sm font-medium">Autres précisions (facultatif)</summary>
+              <div className="border-t border-gray-100 px-4 pb-4 dark:border-gray-800">
+                <TextArea label="Informations complémentaires" value={answers.notes} onChange={(value) => setAnswer('notes', value || undefined)} maxLength={2000} />
+              </div>
+            </details>
+          </div>
         );
-      case 'program':
-        return <TextArea label="Horaires et activités" value={answers.program} onChange={(value) => setAnswer('program', value || undefined)} maxLength={3000} />;
-      case 'dress':
-        return <Field label="Tenue, dress code ou couleurs" value={answers.dressCode} onChange={(value) => setAnswer('dressCode', value || undefined)} placeholder="Facultatif" />;
-      case 'drinks':
-        return <TextArea label="Boissons prévues" value={answers.drinks} onChange={(value) => setAnswer('drinks', value || undefined)} maxLength={1000} />;
-      case 'music':
-        return <Field label="Titre, artiste ou préférence musicale" value={answers.music} onChange={(value) => setAnswer('music', value || undefined)} placeholder="Facultatif" />;
-      case 'rsvp':
-        return <Field label="Date limite de confirmation" type="date" value={answers.rsvpDeadline} onChange={(value) => setAnswer('rsvpDeadline', value || undefined)} />;
-      case 'guests':
-        return (
-          <>
-            <div className="space-y-2">
-              {[
-                ['ready', 'Ma liste est prête'],
-                ['later', 'À transmettre plus tard'],
-                ['not_needed', 'Non nécessaire'],
-              ].map(([value, label]) => (
-                <Choice key={value} title={label} selected={answers.guestListPlan === value} onClick={() => setAnswer('guestListPlan', value as NonNullable<AcquisitionAnswers['guestListPlan']>)} />
-              ))}
-            </div>
-            <div className="mt-4 rounded-xl bg-violet-50 p-4 text-sm leading-relaxed text-violet-950 dark:bg-violet-950/40 dark:text-violet-100">
-              La liste des invités et le plan de tables pourront être remis au concepteur de manière privée après votre demande.
-            </div>
-            <TextArea label="Précisions sur la liste ou les tables" value={answers.guestNotes} onChange={(value) => setAnswer('guestNotes', value || undefined)} maxLength={1000} />
-          </>
-        );
-      case 'notes':
-        return <TextArea label="Informations complémentaires" value={answers.notes} onChange={(value) => setAnswer('notes', value || undefined)} maxLength={2000} />;
       case 'contact':
         return (
           <>
             {renderSummary()}
-            {mode === 'full' && (
-              <Field label="Prénoms à afficher sur l’invitation (facultatif)" value={answers.displayNames} onChange={(value) => setAnswer('displayNames', value || undefined)} />
-            )}
             <Field label="Votre nom" value={contact.name} onChange={(value) => setContact((current) => ({ ...current, name: value }))} placeholder="Nom et prénom" required />
             <Field label="Votre numéro WhatsApp" type="tel" value={contact.phone} onChange={(value) => setContact((current) => ({ ...current, phone: value }))} placeholder="+243 845 370 370" required />
             {normalizeAcquisitionPhone(contact.phone) && (
               <p className="mt-1 text-xs text-gray-500">Numéro normalisé : {normalizeAcquisitionPhone(contact.phone)}</p>
             )}
-            <div className="mt-5 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/60">
-              <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">Quand pouvons-nous vous contacter ?</p>
-              <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">Indiquez le jour et l’heure qui vous conviennent. Ces précisions sont facultatives.</p>
-              <Field
-                label="Jour souhaité"
-                type="date"
-                value={answers.preferredContactDate}
-                onChange={(value) => setAnswer('preferredContactDate', value || undefined)}
-              />
-              <Field
-                label="Heure souhaitée"
-                type="time"
-                value={answers.preferredContactTime}
-                onChange={(value) => setAnswer('preferredContactTime', value || undefined)}
-              />
-            </div>
+            <details className="mt-5 rounded-xl border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/60">
+              <summary className="flex min-h-12 cursor-pointer items-center px-4 py-3 text-sm font-semibold text-gray-800 dark:text-gray-200">
+                Choisir un moment pour être recontacté(e) (facultatif)
+              </summary>
+              <div className="border-t border-gray-200 px-4 pb-4 dark:border-gray-700">
+                <p className="pt-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400">Indiquez le jour et l’heure qui vous conviennent.</p>
+                <Field
+                  label="Jour souhaité"
+                  type="date"
+                  value={answers.preferredContactDate}
+                  onChange={(value) => setAnswer('preferredContactDate', value || undefined)}
+                />
+                <Field
+                  label="Heure souhaitée"
+                  type="time"
+                  value={answers.preferredContactTime}
+                  onChange={(value) => setAnswer('preferredContactTime', value || undefined)}
+                />
+              </div>
+            </details>
             <label className="mt-5 flex min-h-12 items-start gap-3 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
               <input
                 type="checkbox"
@@ -937,25 +934,35 @@ export default function AcquisitionWizard() {
   function summaryValue(target: Step): string {
     switch (target) {
       case 'date': return answers.dateMode === 'exact' ? formatDate(answers.eventDate) || 'À préciser' : answers.dateMode === 'period' ? answers.eventPeriod || 'À préciser' : answers.dateMode === 'unknown' ? 'Pas encore fixée' : 'À préciser';
-      case 'city': return answers.city || (answers.cityUnknown ? 'À préciser' : 'À préciser');
+      case 'city': return answers.city || (answers.cityUnknown ? 'Ville non précisée' : 'À renseigner');
       case 'quantity': {
-        if (!estimate || estimate.quantityMin === null || estimate.quantityMax === null) return answers.skippedSteps?.includes('quantity') ? 'Non renseignée' : 'À préciser';
+        if (!estimate || estimate.quantityMin === null || estimate.quantityMax === null) {
+          if (answers.skippedSteps?.includes('quantity')) return 'Non renseignée';
+          return answers.quantityMode === 'unknown' ? 'Quantité à définir' : 'À préciser';
+        }
         return estimate.quantityMin === estimate.quantityMax
           ? `${estimate.quantityMin} invitation${estimate.quantityMin > 1 ? 's' : ''}${estimate.provisional ? ' · provisoire' : ''}`
           : `${estimate.quantityMin} à ${estimate.quantityMax} invitations`;
       }
-      case 'price': return estimate?.totalMinCents === null || !estimate ? '0,40 $ / invitation' : estimate.totalMinCents === estimate.totalMaxCents ? formatAcquisitionUsd(estimate.totalMinCents) : `${formatAcquisitionUsd(estimate.totalMinCents)} – ${formatAcquisitionUsd(estimate.totalMaxCents || 0)}`;
-      case 'venues': return answers.venues?.map((venue) => venue.name || venue.address || venue.date).filter(Boolean).join(' · ') || 'À préciser';
-      case 'style': return [modelLabels.find((item) => item.value === answers.model)?.label, answers.colors].filter(Boolean).join(' · ') || 'À préciser';
-      case 'photos': return 'À transmettre plus tard';
-      case 'message': return answers.invitationText || 'À préciser';
-      case 'program': return answers.program || 'À préciser';
-      case 'dress': return answers.dressCode || 'À préciser';
-      case 'drinks': return answers.drinks || 'À préciser';
-      case 'music': return answers.music || 'À préciser';
-      case 'rsvp': return formatDate(answers.rsvpDeadline) || 'À préciser';
-      case 'guests': return ({ ready: 'Liste prête', later: 'À transmettre plus tard', not_needed: 'Non nécessaire' } as Record<string, string>)[answers.guestListPlan || ''] || answers.guestNotes || 'À préciser';
-      case 'notes': return answers.notes || 'Aucune';
+      case 'venues': return answers.venues?.map((venue) => venue.name || venue.address || venue.time).filter(Boolean).join(' · ') || 'À préciser';
+      case 'style': return [
+        modelLabels.find((item) => item.value === answers.model)?.label,
+        answers.colors,
+        answers.displayNames ? `Prénoms : ${answers.displayNames}` : undefined,
+        answers.invitationText ? 'Texte préparé' : undefined,
+      ].filter(Boolean).join(' · ') || 'À préciser';
+      case 'eventDetails': return [
+        answers.program ? 'Programme renseigné' : undefined,
+        answers.dressCode ? `Tenue : ${answers.dressCode}` : undefined,
+        answers.drinks ? 'Boissons renseignées' : undefined,
+        answers.music ? `Musique : ${answers.music}` : undefined,
+      ].filter(Boolean).join(' · ') || 'À préciser';
+      case 'guestDetails': return [
+        formatDate(answers.rsvpDeadline) ? `Réponse avant le ${formatDate(answers.rsvpDeadline)}` : undefined,
+        ({ ready: 'Liste prête', later: 'Liste à transmettre plus tard', not_needed: 'Pas de liste à gérer' } as Record<string, string>)[answers.guestListPlan || ''],
+        answers.guestNotes ? 'Détails de liste ajoutés' : undefined,
+        answers.notes ? 'Autres précisions ajoutées' : undefined,
+      ].filter(Boolean).join(' · ') || 'À préciser';
       default: return '';
     }
   }
@@ -963,9 +970,12 @@ export default function AcquisitionWizard() {
   function renderSummary() {
     const visibleSteps = modeSteps.filter((item) => item !== 'contact');
     return (
-      <div className="mb-6 rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
-        <p className="px-4 pt-4 text-sm font-bold">Récapitulatif modifiable</p>
-        <div className="divide-y divide-gray-100 dark:divide-gray-800">
+      <details className="mb-6 rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
+        <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-semibold">
+          <span>Vérifier mes réponses</span>
+          <span className="text-xs font-normal text-gray-500">{visibleSteps.length} étapes · modifiables</span>
+        </summary>
+        <div className="border-t border-gray-100 divide-y divide-gray-100 dark:border-gray-800 dark:divide-gray-800">
           {visibleSteps.map((item) => (
             <div key={item} className="flex items-start gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
@@ -978,7 +988,7 @@ export default function AcquisitionWizard() {
             </div>
           ))}
         </div>
-      </div>
+      </details>
     );
   }
 
@@ -1000,6 +1010,13 @@ export default function AcquisitionWizard() {
           </p>
           <p className="mt-5 text-sm text-gray-500">Référence : <span className="font-bold text-gray-800 dark:text-gray-200">{completedReference}</span></p>
         </div>
+        <section className="mt-5 rounded-3xl border border-gray-200 bg-white p-6 dark:border-gray-700 dark:bg-gray-900 sm:p-8" aria-labelledby="submitted-estimate-title">
+          <h2 id="submitted-estimate-title" className="text-xl font-bold">Votre estimation</h2>
+          <p className="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-300">
+            Calculée à partir des informations transmises, cette première estimation peut être révisée après échange sur votre projet et le nombre final d’invitations. Le tarif définitif vous sera confirmé avant tout engagement.
+          </p>
+          <div className="mt-5">{renderPrice()}</div>
+        </section>
         <WhatsAppAction />
       </main>
     );
@@ -1041,14 +1058,21 @@ export default function AcquisitionWizard() {
                 Par où souhaitez-vous commencer ?
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-300">
-                Quelques réponses suffisent pour recevoir une estimation et être contacté(e). Vous pourrez compléter les détails du mariage ensuite.
+                Choisissez un parcours rapide ou détaillé. Le tarif de conception est de 0,40 $ par invitation. Votre estimation personnalisée s’affichera après réception de la demande et pourra être révisée après échange.
               </p>
               <div className="mt-6 space-y-3">
-                <button type="button" onClick={() => begin('quick')} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-violet-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600">
-                  Demande rapide <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <button type="button" onClick={() => begin('quick')} className="flex min-h-16 w-full items-center gap-3 rounded-xl bg-violet-600 px-5 py-3 text-left text-white transition-colors hover:bg-violet-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold">Demande rapide</span>
+                    <span className="mt-1 block text-xs leading-relaxed text-violet-100">4 étapes : date, ville, invitations et coordonnées. Estimation après réception.</span>
+                  </span>
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </button>
-                <button type="button" onClick={() => begin('full')} className="min-h-11 w-full rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-violet-400 hover:text-violet-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:text-violet-300">
-                  Demande complète
+                <button type="button" onClick={() => begin('full')} className="flex min-h-16 w-full items-center gap-3 rounded-xl border border-gray-200 bg-white px-5 py-3 text-left text-gray-700 transition-colors hover:border-violet-400 hover:text-violet-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:text-violet-300">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold">Demande détaillée</span>
+                    <span className="mt-1 block text-xs leading-relaxed text-gray-500 dark:text-gray-400">8 étapes, avec lieux, style et préparation. Estimation après réception.</span>
+                  </span>
                 </button>
               </div>
               <Narration key="welcome" narration={ACQUISITION_NARRATIONS.welcome} onError={() => undefined} />
@@ -1072,13 +1096,13 @@ export default function AcquisitionWizard() {
                 <>
                   {error && <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">{error}</p>}
                   <button type="button" onClick={() => proceed()} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-violet-700">
-                    {step === 'quantity' ? 'Voir l’estimation' : 'Continuer'}
+                    Continuer
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                   <div className="mt-2 flex items-center justify-between gap-3">
-                    {step !== 'price' && <button type="button" onClick={skip} className="min-h-11 px-2 text-sm font-medium text-gray-500 underline underline-offset-4 dark:text-gray-400">Passer</button>}
+                    <button type="button" onClick={skip} className="min-h-11 px-2 text-sm font-medium text-gray-500 underline underline-offset-4 dark:text-gray-400">Passer</button>
                     <button type="button" onClick={finishEarly} className="ml-auto min-h-11 px-2 text-right text-sm font-semibold text-violet-700 underline underline-offset-4 dark:text-violet-300">
-                      Terminer ma demande
+                      Passer au contact
                     </button>
                   </div>
                 </>
@@ -1094,7 +1118,7 @@ export default function AcquisitionWizard() {
         </section>
       </main>
 
-      <WhatsAppAction />
+      {!mode && <WhatsAppAction />}
     </div>
   );
 }

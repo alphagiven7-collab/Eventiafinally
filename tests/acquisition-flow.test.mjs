@@ -57,6 +57,32 @@ test('current quantity mode filters stale values from earlier selections', () =>
   assert.equal(brief.quantityMax, undefined);
 });
 
+test('skipping grouped design and event detail sections removes their answers', () => {
+  const brief = schema.activeAcquisitionAnswers({
+    model: 'fairepart',
+    colors: 'mauve et crème',
+    displayNames: 'Aline et Marc',
+    invitationText: 'Bienvenue à notre mariage',
+    program: 'Cérémonie à 15 h',
+    dressCode: 'Tenue élégante',
+    drinks: 'Jus et eau',
+    music: 'Jazz',
+    rsvpDeadline: '2027-05-01',
+    guestListPlan: 'later',
+    guestNotes: 'Tables à prévoir',
+    notes: 'Accès PMR',
+    skippedSteps: ['style', 'eventDetails', 'guestDetails'],
+  }, 'full');
+
+  for (const key of [
+    'model', 'colors', 'displayNames', 'invitationText',
+    'program', 'dressCode', 'drinks', 'music',
+    'rsvpDeadline', 'guestListPlan', 'guestNotes', 'notes',
+  ]) {
+    assert.equal(brief[key], undefined, `${key} should be removed when its section is skipped`);
+  }
+});
+
 test('quick requests keep valid preferred contact date and time', () => {
   const parsed = schema.acquisitionAnswersSchema.safeParse({
     preferredContactDate: '2027-06-12',

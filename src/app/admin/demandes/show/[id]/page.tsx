@@ -59,6 +59,12 @@ const briefLabels: Record<string, string> = {
   eventPeriod: 'Période envisagée',
   city: 'Ville',
   cityUnknown: 'Ville inconnue',
+  budgetStatus: 'Budget prévisionnel',
+  venueStatus: 'Réservation du lieu',
+  venueAddress: 'Adresse du lieu',
+  providerStatus: 'Prestataires principaux',
+  guestListStatus: 'Liste d’invités',
+  seatingStatus: 'Répartition par tables',
   quantityMode: 'Mode de quantité',
   quantity: 'Invitations',
   people: 'Personnes',
@@ -89,6 +95,13 @@ const briefLabels: Record<string, string> = {
   preferredContactDate: 'Jour souhaité pour être contacté(e)',
   preferredContactTime: 'Heure souhaitée pour être contacté(e)',
 };
+const briefValueLabels: Record<string, Record<string, string>> = {
+  budgetStatus: { defined: 'Déjà défini', in_progress: 'En cours', not_defined: 'Pas encore' },
+  venueStatus: { reserved: 'Réservé', searching: 'En recherche', not_selected: 'Pas encore choisi' },
+  providerStatus: { all_reserved: 'Tous réservés', some_reserved: 'Certains réservés', not_reserved: 'Aucun réservé' },
+  guestListStatus: { ready: 'Prête', in_progress: 'En cours', not_started: 'À préparer' },
+  seatingStatus: { assigned: 'Déjà répartis', in_progress: 'En cours', not_started: 'Pas encore' },
+};
 
 function leadOf(value: AcquisitionRequest['lead']): Lead | null {
   return Array.isArray(value) ? value[0] || null : value;
@@ -98,17 +111,18 @@ function referenceOf(id: string): string {
   return `EVT-${id.replaceAll('-', '').slice(0, 8).toUpperCase()}`;
 }
 
-function formatValue(value: unknown): string {
+function formatValue(value: unknown, field?: string): string {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'boolean') return value ? 'Oui' : 'Non';
   if (Array.isArray(value)) {
     return value.map((item) => typeof item === 'object' && item !== null
-      ? Object.entries(item).map(([key, child]) => `${briefLabels[key] || key} : ${formatValue(child)}`).join(' · ')
-      : formatValue(item)).join('\n');
+      ? Object.entries(item).map(([key, child]) => `${briefLabels[key] || key} : ${formatValue(child, key)}`).join(' · ')
+      : formatValue(item, field)).join('\n');
   }
   if (typeof value === 'object') {
-    return Object.entries(value).map(([key, child]) => `${briefLabels[key] || key} : ${formatValue(child)}`).join('\n');
+    return Object.entries(value).map(([key, child]) => `${briefLabels[key] || key} : ${formatValue(child, key)}`).join('\n');
   }
+  if (typeof value === 'string' && field && briefValueLabels[field]?.[value]) return briefValueLabels[field][value];
   return String(value);
 }
 
@@ -257,7 +271,7 @@ export default function AcquisitionRequestDetailsPage() {
             .map(([key, value]) => (
               <div key={key} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 0.35fr) minmax(0, 1fr)', gap: 12, borderBottom: '1px solid #f0f0f0', padding: '11px 0' }}>
                 <Typography.Text type="secondary">{briefLabels[key] || key}</Typography.Text>
-                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{formatValue(value)}</div>
+                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{formatValue(value, key)}</div>
               </div>
             ))}
           {Object.keys(request.brief).filter((key) => key !== 'skippedSteps').length === 0 && <Typography.Text type="secondary">Aucune précision métier renseignée.</Typography.Text>}

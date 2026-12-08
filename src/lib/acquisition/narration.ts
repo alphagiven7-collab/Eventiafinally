@@ -5,15 +5,15 @@ export interface AcquisitionNarration {
 
 export const ACQUISITION_NARRATIONS: Record<string, AcquisitionNarration> = {
   welcome: {
-    script: 'Présentez-nous votre mariage. Quelques réponses suffisent pour préparer une estimation et vous recontacter si vous le souhaitez. Vous pourrez compléter les détails de conception à votre rythme.',
+    script: 'Eventia vous accompagne pour préparer les informations utiles à votre mariage et concevoir une invitation personnalisée. Quelques réponses nous aideront à comprendre votre projet.',
     src: null,
   },
   route: {
-    script: 'Que votre événement soit déjà organisé ou encore en préparation, transmettez-nous les informations dont vous disposez. Notre équipe vous accompagnera pour la suite.',
+    script: 'Votre budget, le lieu et les prestataires nous indiquent ce qui est déjà organisé et où notre équipe pourra vous accompagner.',
     src: null,
   },
   quantity: {
-    script: 'Un nombre approximatif suffit pour établir une première estimation. Les confirmations de présence vous aideront ensuite à préparer votre réception.',
+    script: 'Un nombre approximatif nous aide à préparer la suite. Vous pouvez passer cette question et le préciser plus tard.',
     src: null,
   },
   price: {
@@ -29,7 +29,7 @@ export const ACQUISITION_NARRATIONS: Record<string, AcquisitionNarration> = {
     src: null,
   },
   guests: {
-    script: 'Chaque invité peut recevoir une invitation à son nom, connaître sa table et présenter son QR code à l’accueil. Vous gardez ainsi une meilleure maîtrise de votre réception.',
+    script: 'Savoir si la liste des invités est prête et si les tables sont réparties aide à mieux préparer la réception.',
     src: null,
   },
   contact: {

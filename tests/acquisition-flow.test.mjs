@@ -83,6 +83,45 @@ test('skipping grouped design and event detail sections removes their answers', 
   }
 });
 
+test('full requests accept the preparation-readiness answers', () => {
+  const parsed = schema.acquisitionAnswersSchema.safeParse({
+    budgetStatus: 'in_progress',
+    venueStatus: 'reserved',
+    venueAddress: '12 avenue de la Paix, Kinshasa',
+    providerStatus: 'some_reserved',
+    guestListStatus: 'ready',
+    seatingStatus: 'in_progress',
+  });
+
+  assert.equal(parsed.success, true);
+  const brief = schema.activeAcquisitionAnswers(parsed.data, 'full');
+  assert.equal(brief.budgetStatus, 'in_progress');
+  assert.equal(brief.venueStatus, 'reserved');
+  assert.equal(brief.venueAddress, '12 avenue de la Paix, Kinshasa');
+  assert.equal(brief.providerStatus, 'some_reserved');
+  assert.equal(brief.guestListStatus, 'ready');
+  assert.equal(brief.seatingStatus, 'in_progress');
+});
+
+test('skipping preparation sections removes every answer in those sections', () => {
+  const brief = schema.activeAcquisitionAnswers({
+    budgetStatus: 'defined',
+    venueStatus: 'reserved',
+    venueAddress: '12 avenue de la Paix, Kinshasa',
+    providerStatus: 'all_reserved',
+    guestListStatus: 'ready',
+    seatingStatus: 'assigned',
+    skippedSteps: ['preparations', 'guestPreparation'],
+  }, 'full');
+
+  for (const key of [
+    'budgetStatus', 'venueStatus', 'venueAddress', 'providerStatus',
+    'guestListStatus', 'seatingStatus',
+  ]) {
+    assert.equal(brief[key], undefined, `${key} should be removed when its section is skipped`);
+  }
+});
+
 test('quick requests keep valid preferred contact date and time', () => {
   const parsed = schema.acquisitionAnswersSchema.safeParse({
     preferredContactDate: '2027-06-12',

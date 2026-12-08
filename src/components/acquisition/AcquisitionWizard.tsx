@@ -1,9 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Headphones, LoaderCircle } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, LoaderCircle } from 'lucide-react';
 import { StoryArt, StoryCredit } from '@/components/brand/StoryArt';
-import { COLOR_HARMONIES } from '@/lib/invitation/appearance';
 import {
   activeAcquisitionAnswers,
   acquisitionAnswersSchema,
@@ -11,10 +10,6 @@ import {
   quantityInputFromAnswers,
   type AcquisitionAnswers,
 } from '@/lib/acquisition/schema';
-import {
-  ACQUISITION_NARRATIONS,
-  type AcquisitionNarration,
-} from '@/lib/acquisition/narration';
 import {
   calculateAcquisitionEstimate,
   formatAcquisitionUsd,
@@ -24,10 +19,10 @@ import { CONTACT_MESSAGE, TEAM_WHATSAPP_URL } from '@/constants/contact';
 import { WhatsAppGlyph } from '@/components/landing/WhatsAppFloat';
 import { trackPixel, trackPixelCustom, trackPixelOnce } from '@/lib/analytics/pixel';
 
-type Mode = 'quick' | 'full';
+type Mode = 'full';
 type Step =
   | 'date' | 'city' | 'quantity'
-  | 'venues' | 'style' | 'eventDetails' | 'guestDetails' | 'contact';
+  | 'preparations' | 'guestPreparation' | 'contact';
 
 type ContactDetails = { name: string; phone: string; consent: boolean };
 type UTM = { source?: string; medium?: string; campaign?: string; content?: string; term?: string };
@@ -35,53 +30,87 @@ type UTM = { source?: string; medium?: string; campaign?: string; content?: stri
 const STORAGE_KEY = 'eventia-acquisition-draft-v1';
 const STORAGE_MAX_AGE = 24 * 60 * 60 * 1000;
 const CONSENT_KEY = 'eventia-marketing-consent';
+const CONFIRMATION_CHECKLIST_KEY = 'eventia-acquisition-confirmation-checklist';
+const CONFIRMATION_STATE_KEY = 'eventia-acquisition-confirmation';
 
-const modelLabels = [
-  { value: 'ecran', label: 'Moderne', hint: 'Une invitation élégante à découvrir sur téléphone.' },
-  { value: 'fairepart', label: 'Classique', hint: 'Un faire-part numérique au style intemporel.' },
-  { value: 'advise', label: 'Me faire conseiller', hint: 'Choisissez avec le concepteur.' },
+type ChecklistKey =
+  | 'budget'
+  | 'venue'
+  | 'providers'
+  | 'guestList'
+  | 'seating'
+  | 'invitationStyle'
+  | 'guestResponses'
+  | 'date'
+  | 'invitationsSent'
+  | 'guestsConfirmed';
+
+const checklistLabels: Record<ChecklistKey, string> = {
+  budget: 'Budget prévisionnel défini',
+  venue: 'Lieu de réception réservé',
+  providers: 'Prestataires principaux réservés',
+  guestList: 'Liste des invités préparée',
+  seating: 'Plan de table préparé',
+  invitationStyle: 'Style de l’invitation choisi',
+  guestResponses: 'Suivi des confirmations prévu',
+  date: 'Date du mariage définie',
+  invitationsSent: 'Invitations prêtes à être envoyées',
+  guestsConfirmed: 'Présences déjà confirmées',
+};
+
+const budgetOptions = [
+  { value: 'defined', label: 'Déjà défini' },
+  { value: 'in_progress', label: 'En cours' },
+  { value: 'not_defined', label: 'Pas encore' },
+] as const;
+
+const venueOptions = [
+  { value: 'reserved', label: 'Réservé' },
+  { value: 'searching', label: 'En recherche' },
+  { value: 'not_selected', label: 'Pas encore choisi' },
+] as const;
+
+const providerOptions = [
+  { value: 'all_reserved', label: 'Tous' },
+  { value: 'some_reserved', label: 'Certains' },
+  { value: 'not_reserved', label: 'Aucun' },
+] as const;
+
+const guestListOptions = [
+  { value: 'ready', label: 'Prête' },
+  { value: 'in_progress', label: 'En cours' },
+  { value: 'not_started', label: 'À préparer' },
+] as const;
+
+const seatingOptions = [
+  { value: 'assigned', label: 'Oui' },
+  { value: 'in_progress', label: 'En cours' },
+  { value: 'not_started', label: 'Pas encore' },
 ] as const;
 
 const questionTitles: Record<Step, string> = {
-  date: 'Quand aura lieu votre mariage ?',
-  city: 'Dans quelle ville aura-t-il lieu ?',
-  quantity: 'Combien d’invitations prévoir ?',
-  venues: 'Où se déroulera votre mariage ?',
-  style: 'Quel style et quel message vous ressemblent ?',
-  eventDetails: 'Quels détails de la journée souhaitez-vous ajouter ?',
-  guestDetails: 'Comment souhaitez-vous gérer les réponses et invités ?',
-  contact: 'Comment pouvons-nous vous recontacter ?',
+  date: 'Date du mariage',
+  city: 'Ville du mariage',
+  quantity: 'Nombre d’invitations',
+  preparations: 'Préparatifs essentiels',
+  guestPreparation: 'Liste des invités et tables',
+  contact: 'Vos coordonnées',
 };
 
 const editorial: Record<Step, { title: string; body: string; art: 'wedding' | 'calendar' | 'guests' | 'photos' | 'share' | 'welcome' }> = {
-  date: { title: 'Votre projet avance à votre rythme.', body: 'La date peut être précisée plus tard.', art: 'calendar' },
-  city: { title: 'Les informations utiles à vos invités.', body: 'La ville aidera à préparer votre invitation.', art: 'calendar' },
-  quantity: { title: 'Une estimation adaptée à votre réception.', body: 'Un nombre approximatif suffit pour commencer.', art: 'guests' },
-  venues: { title: 'Lieux et horaires de votre mariage.', body: 'Les détails peuvent être ajoutés plus tard.', art: 'calendar' },
-  style: { title: 'Un style qui vous ressemble.', body: 'Le concepteur pourra vous accompagner dans votre choix.', art: 'photos' },
-  eventDetails: { title: 'Les détails qui donneront le ton.', body: 'Ajoutez seulement les éléments déjà connus.', art: 'calendar' },
-  guestDetails: { title: 'Les réponses de vos invités.', body: 'La liste et les modalités peuvent être précisées plus tard.', art: 'guests' },
-  contact: { title: 'La suite, à votre choix.', body: 'Envoyez votre demande pour être recontacté(e).', art: 'welcome' },
+  date: { title: 'Votre calendrier', body: 'Cette date nous aide à orienter la préparation.', art: 'calendar' },
+  city: { title: 'Votre lieu de réception', body: 'La ville suffit pour commencer.', art: 'calendar' },
+  quantity: { title: 'Votre nombre d’invités', body: 'Une estimation approximative suffit.', art: 'guests' },
+  preparations: { title: 'Ce qui est déjà prêt', body: 'Quelques repères pour mieux vous accompagner.', art: 'calendar' },
+  guestPreparation: { title: 'Vos invités', body: 'Liste et tables peuvent être finalisées plus tard.', art: 'guests' },
+  contact: { title: 'Échangeons sur votre projet', body: 'Eventia vous recontactera avec les prochaines étapes.', art: 'welcome' },
 };
 
-const narrationForStep: Partial<Record<Step | 'home', string>> = {
-  home: 'welcome',
-  quantity: 'quantity',
-  venues: 'venues',
-  style: 'personalization',
-  guestDetails: 'guests',
-  contact: 'contact',
-};
-
-function stepsFor(mode: Mode): Step[] {
+function stepsFor(): Step[] {
   return [
     'date', 'city', 'quantity',
-    ...(mode === 'full'
-      ? [
-          'venues' as const,
-          'style' as const, 'eventDetails' as const, 'guestDetails' as const,
-        ]
-      : []),
+    'preparations' as const,
+    'guestPreparation' as const,
     'contact',
   ];
 }
@@ -90,6 +119,10 @@ function formatDate(value?: string): string {
   if (!value) return '';
   const date = new Date(`${value}T12:00:00`);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('fr-FR');
+}
+
+function selectedLabel(options: readonly { value: string; label: string }[], value?: string): string | undefined {
+  return options.find((option) => option.value === value)?.label;
 }
 
 function safeUtm(): UTM {
@@ -142,6 +175,34 @@ function Choice({
   );
 }
 
+function StatusQuestion<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value?: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-semibold text-gray-800 dark:text-gray-200">{label}</legend>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {options.map((option) => (
+          <Choice
+            key={option.value}
+            title={option.label}
+            selected={value === option.value}
+            onClick={() => onChange(option.value)}
+          />
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 function Field({
   label,
   value,
@@ -150,6 +211,7 @@ function Field({
   placeholder,
   min,
   max,
+  maxLength,
   required = false,
 }: {
   label: string;
@@ -159,6 +221,7 @@ function Field({
   placeholder?: string;
   min?: number;
   max?: number;
+  maxLength?: number;
   required?: boolean;
 }) {
   return (
@@ -171,79 +234,11 @@ function Field({
         placeholder={placeholder}
         min={min}
         max={max}
+        maxLength={maxLength}
         required={required}
         className="mt-2 min-h-12 w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-base font-normal text-gray-900 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:focus:ring-violet-900"
       />
     </label>
-  );
-}
-
-function TextArea({
-  label,
-  value,
-  onChange,
-  placeholder = 'Facultatif',
-  maxLength,
-}: {
-  label: string;
-  value: string | undefined;
-  onChange: (value: string) => void;
-  placeholder?: string;
-  maxLength: number;
-}) {
-  return (
-    <label className="mt-4 block text-sm font-semibold text-gray-800 dark:text-gray-200">
-      {label}
-      <textarea
-        value={value ?? ''}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        maxLength={maxLength}
-        rows={4}
-        className="mt-2 w-full resize-y rounded-xl border border-gray-300 bg-white px-4 py-3 text-base font-normal text-gray-900 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-200 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:focus:ring-violet-900"
-      />
-    </label>
-  );
-}
-
-function Narration({ narration, onError }: { narration: AcquisitionNarration; onError: () => void }) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const audioSrc = narration.src;
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    const pauseOthers = (event: Event) => {
-      if ((event as CustomEvent<HTMLAudioElement>).detail !== audio) audio?.pause();
-    };
-    document.addEventListener('eventia-acquisition-audio-play', pauseOthers);
-    return () => {
-      document.removeEventListener('eventia-acquisition-audio-play', pauseOthers);
-      audio?.pause();
-    };
-  }, []);
-
-  return (
-    <details className="group mt-5 overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-gray-800 marker:hidden dark:text-gray-100">
-        <span className="flex items-center gap-2">
-          {audioSrc && <Headphones className="h-4 w-4" aria-hidden="true" />}
-          {audioSrc ? 'Écouter la présentation' : 'En savoir plus'}
-        </span>
-        <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
-      </summary>
-      {audioSrc && (
-        <audio
-          ref={audioRef}
-          className="mt-3 w-full"
-          controls
-          preload="none"
-          src={audioSrc}
-          onPlay={(event) => document.dispatchEvent(new CustomEvent('eventia-acquisition-audio-play', { detail: event.currentTarget }))}
-          onError={onError}
-        />
-      )}
-      <p className="border-t border-gray-100 px-4 py-4 text-sm leading-relaxed text-gray-600 dark:border-gray-800 dark:text-gray-300">{narration.script}</p>
-    </details>
   );
 }
 
@@ -328,20 +323,47 @@ export default function AcquisitionWizard() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [completedReference, setCompletedReference] = useState('');
+  const [completedAt, setCompletedAt] = useState<number | null>(null);
+  const [checklist, setChecklist] = useState<Partial<Record<ChecklistKey, boolean>>>({});
+  const [confirmationVisible, setConfirmationVisible] = useState(true);
   const [hydrated, setHydrated] = useState(false);
   const [marketingConsentUpdated, setMarketingConsentUpdated] = useState(0);
   const [website, setWebsite] = useState('');
   const history = useRef<Step[]>([]);
   const attemptKey = useRef('');
   const focusHeading = useRef<HTMLHeadingElement>(null);
-  const modeSteps = useMemo(() => mode ? stepsFor(mode) : [], [mode]);
+  const modeSteps = useMemo(() => mode ? stepsFor() : [], [mode]);
   const currentIndex = modeSteps.indexOf(step);
   const estimate = calculateAcquisitionEstimate(quantityInputFromAnswers(answers));
-  const availableNarration = narrationForStep[mode ? step : 'home'];
-  const narration = availableNarration ? ACQUISITION_NARRATIONS[availableNarration] : undefined;
 
   useEffect(() => {
     try {
+      const completedRaw = window.sessionStorage.getItem(CONFIRMATION_STATE_KEY);
+      if (completedRaw) {
+        const completed = JSON.parse(completedRaw) as {
+          reference?: unknown;
+          submittedAt?: unknown;
+          mode?: unknown;
+          answers?: unknown;
+        };
+        if (
+          typeof completed.reference === 'string'
+          && typeof completed.submittedAt === 'number'
+          && (completed.mode === 'quick' || completed.mode === 'full')
+        ) {
+          const parsedAnswers = acquisitionAnswersSchema.safeParse(completed.answers);
+          if (parsedAnswers.success) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect
+            setCompletedReference(completed.reference);
+            setCompletedAt(completed.submittedAt);
+            setAnswers(parsedAnswers.data);
+            setMode('full');
+            setHydrated(true);
+            return;
+          }
+        }
+        window.sessionStorage.removeItem(CONFIRMATION_STATE_KEY);
+      }
       const raw = window.sessionStorage.getItem(STORAGE_KEY);
       if (raw) {
         const draft: unknown = JSON.parse(raw);
@@ -358,12 +380,17 @@ export default function AcquisitionWizard() {
           const parsed = acquisitionAnswersSchema.safeParse(draft.answers);
           if (parsed.success) {
             // Restore only the allowlisted non-sensitive fields after client hydration.
-            // eslint-disable-next-line react-hooks/set-state-in-effect
-            setAnswers(answersForLocalDraft(parsed.data));
-            setMode(draft.mode);
+            const restoredAnswers = answersForLocalDraft(parsed.data);
+            if (restoredAnswers.dateMode === 'period') {
+              restoredAnswers.dateMode = 'unknown';
+              delete restoredAnswers.eventDate;
+            }
+            if (restoredAnswers.quantityMode === 'unknown') delete restoredAnswers.quantityMode;
+            setAnswers(restoredAnswers);
+            setMode('full');
             if ('step' in draft && typeof draft.step === 'string') {
               const savedStep = draft.step as Step;
-              if (stepsFor(draft.mode).includes(savedStep) && savedStep !== 'contact') {
+              if (stepsFor().includes(savedStep) && savedStep !== 'contact') {
                 setStep(savedStep);
               }
             }
@@ -402,6 +429,42 @@ export default function AcquisitionWizard() {
   }, [answers, completedReference, hydrated, mode, step]);
 
   useEffect(() => {
+    if (!completedReference) return;
+    const automatic: Partial<Record<ChecklistKey, boolean>> = {
+      date: answers.dateMode === 'exact' && Boolean(answers.eventDate),
+      budget: answers.budgetStatus !== undefined,
+      venue: answers.venueStatus === 'reserved',
+      providers: answers.providerStatus === 'all_reserved' || answers.providerStatus === 'some_reserved',
+      guestList: answers.guestListStatus === 'ready',
+      seating: answers.seatingStatus === 'assigned',
+      invitationStyle: false,
+      guestResponses: false,
+      invitationsSent: false,
+      guestsConfirmed: false,
+    };
+    try {
+      const saved = window.localStorage.getItem(`${CONFIRMATION_CHECKLIST_KEY}:${completedReference}`);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<Record<ChecklistKey, boolean>>;
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setChecklist({ ...automatic, ...parsed });
+        return;
+      }
+    } catch {
+      // The checklist remains usable in memory when browser storage is unavailable.
+    }
+    setChecklist(automatic);
+  }, [answers, completedReference]);
+
+  useEffect(() => {
+    if (!completedReference) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setConfirmationVisible(true);
+    const timeout = window.setTimeout(() => setConfirmationVisible(false), 4000);
+    return () => window.clearTimeout(timeout);
+  }, [completedReference]);
+
+  useEffect(() => {
     if (!mode) return;
     const frame = window.requestAnimationFrame(() => {
       focusHeading.current?.focus();
@@ -419,24 +482,23 @@ export default function AcquisitionWizard() {
     setError('');
   }, [step]);
 
-  const begin = (selectedMode: Mode) => {
-    setMode(selectedMode);
+  const begin = () => {
+    setMode('full');
     setAnswers((current) => ({
       ...current,
       eventType: 'wedding',
-      quantityMode: current.quantityMode ?? 'unknown',
     }));
     setStep('date');
     history.current = [];
-    trackPixelCustom('AcquisitionRouteSelected', { route: selectedMode });
+    trackPixelCustom('AcquisitionRouteSelected', { route: 'full' });
     trackPixelCustom('AcquisitionStarted');
   };
 
   const proceed = useCallback((target?: Step) => {
     setError('');
-    if (step === 'quantity') {
+    if (step === 'quantity' && answers.quantityMode && answers.quantityMode !== 'unknown') {
       if (answers.quantityMode === 'exact' && answers.quantity === undefined) {
-        setError('Indiquez le nombre d’invitations ou choisissez une autre option.');
+        setError('Indiquez un nombre approximatif ou passez cette question.');
         return;
       }
       if (answers.quantityMode === 'exact' && !estimate) {
@@ -448,7 +510,7 @@ export default function AcquisitionWizard() {
         return;
       }
       if (answers.quantityMode === 'people' && answers.people === undefined) {
-        setError('Indiquez le nombre de personnes ou choisissez « Je ne sais pas encore ».');
+        setError('Indiquez un nombre approximatif de personnes ou passez cette question.');
         return;
       }
       if (answers.quantityMode === 'people' && !answers.couplesUnknown && answers.couples === undefined) {
@@ -461,10 +523,6 @@ export default function AcquisitionWizard() {
       }
       if (answers.quantityMode === 'range' && (answers.quantityMin === undefined || answers.quantityMax === undefined)) {
         setError('Indiquez les deux limites de la fourchette ou choisissez une autre option.');
-        return;
-      }
-      if (!answers.quantityMode) {
-        setError('Indiquez le nombre d’invitations ou choisissez « Je ne sais pas encore ».');
         return;
       }
     }
@@ -536,12 +594,6 @@ export default function AcquisitionWizard() {
     setStep(target);
   };
 
-  const updateVenue = (field: 'time' | 'name' | 'address' | 'gpsUrl', value: string) => {
-    const current = (answers.venues || []).find((venue) => venue.ceremony === 'principal') || { ceremony: 'principal' };
-    const clean = value.trim();
-    setAnswer('venues', [{ ...current, [field]: clean || undefined }]);
-  };
-
   const submit = async () => {
     setError('');
     if (!contact.name.trim()) {
@@ -591,6 +643,17 @@ export default function AcquisitionWizard() {
       }
 
       setCompletedReference(result.reference);
+      setCompletedAt(Date.now());
+      try {
+        window.sessionStorage.setItem(CONFIRMATION_STATE_KEY, JSON.stringify({
+          reference: result.reference,
+          submittedAt: Date.now(),
+          mode: mode || 'quick',
+          answers: submittedAnswers,
+        }));
+      } catch {
+        // The confirmation remains available in memory if session storage is unavailable.
+      }
       trackPixelCustom('AcquisitionEstimateViewed', {
         quantity_known: estimate?.quantityMin !== null && estimate?.quantityMin !== undefined,
         quantity_range: Boolean(estimate && estimate.quantityMin !== estimate.quantityMax),
@@ -609,55 +672,6 @@ export default function AcquisitionWizard() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const changeModeToFull = () => {
-    if (!mode) return;
-    setMode('full');
-    history.current = [];
-    setStep('venues');
-  };
-
-  const renderPrice = () => {
-    if (
-      !estimate
-      || estimate.quantityMin === null
-      || estimate.quantityMax === null
-      || estimate.totalMinCents === null
-      || estimate.totalMaxCents === null
-    ) {
-      return (
-        <div className="rounded-3xl border border-gray-200 bg-white p-6 dark:border-gray-700 dark:bg-gray-900">
-          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Tarif de conception</p>
-          <p className="mt-2 text-4xl font-extrabold tracking-tight text-violet-700 dark:text-violet-300">0,40 $</p>
-          <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">par invitation · total à préciser</p>
-        </div>
-      );
-    }
-    const quantityMin = estimate.quantityMin;
-    const quantityMax = estimate.quantityMax;
-    const totalMin = estimate.totalMinCents;
-    const totalMax = estimate.totalMaxCents;
-    const isRange = quantityMin !== quantityMax;
-    const total = isRange
-      ? `${formatAcquisitionUsd(totalMin)} – ${formatAcquisitionUsd(totalMax)}`
-      : formatAcquisitionUsd(totalMin);
-    return (
-      <div className="rounded-3xl border border-gray-200 bg-white p-6 dark:border-gray-700 dark:bg-gray-900">
-        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Montant calculé</p>
-        <p className="mt-2 text-4xl font-extrabold tracking-tight text-violet-700 dark:text-violet-300">{total}</p>
-        <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
-          {isRange
-            ? `${quantityMin} à ${quantityMax} invitations × 0,40 $`
-            : `${quantityMin} invitation${quantityMin > 1 ? 's' : ''} × 0,40 $`}
-        </p>
-        {estimate.provisional && (
-          <p className="mt-3 rounded-xl bg-violet-50 p-3 text-sm text-violet-900 dark:bg-violet-950/40 dark:text-violet-200">
-            {isRange ? 'Fourchette indicative.' : 'Estimation provisoire avant déduction éventuelle des couples.'}
-          </p>
-        )}
-      </div>
-    );
   };
 
   const renderQuantity = () => {
@@ -694,46 +708,65 @@ export default function AcquisitionWizard() {
           </>
         )}
 
-        <Choice title="Je ne sais pas encore" selected={countMode === 'unknown' || !countMode} onClick={() => {
-          setAnswer('quantityMode', 'unknown');
-          setAnswer('quantity', undefined);
-          setAnswer('people', undefined);
-          setAnswer('couples', undefined);
-          setAnswer('couplesUnknown', false);
-          setAnswer('quantityMin', undefined);
-          setAnswer('quantityMax', undefined);
-        }} />
         <div className="mt-4 rounded-xl bg-violet-50 p-4 text-sm leading-relaxed text-violet-950 dark:bg-violet-950/40 dark:text-violet-100">
-          Le nombre pourra être ajusté avec le concepteur.
+          Un nombre approximatif suffit. Vous pouvez aussi passer cette question et le préciser plus tard.
         </div>
       </div>
     );
   };
 
-  const renderVenues = () => {
-    const ceremonyValues = ['principal'];
-    const existing = answers.venues || [];
-    const labels: Record<string, string> = {
-      customary: 'Coutumier',
-      civil: 'Civil',
-      religious: 'Religieux',
-      reception: 'Réception',
-      principal: 'Lieu principal',
-    };
+  const renderPreparations = () => {
     return (
       <div className="space-y-5">
-        {ceremonyValues.map((ceremony) => {
-          const venue = existing.find((item) => item.ceremony === ceremony) || { ceremony };
-          return (
-            <fieldset key={ceremony} className="rounded-2xl border border-gray-200 p-4 dark:border-gray-700">
-              <legend className="px-2 text-sm font-bold">{labels[ceremony] || ceremony}</legend>
-              <Field label="Heure" type="time" value={venue.time} onChange={(value) => updateVenue('time', value)} />
-              <Field label="Nom du lieu" value={venue.name} onChange={(value) => updateVenue('name', value)} />
-              <Field label="Adresse ou repère" value={venue.address} onChange={(value) => updateVenue('address', value)} />
-              <Field label="Lien GPS, si disponible" type="url" value={venue.gpsUrl} onChange={(value) => updateVenue('gpsUrl', value)} placeholder="https://" />
-            </fieldset>
-          );
-        })}
+        <p className="text-sm text-gray-600 dark:text-gray-300">Ces repères nous aident à comprendre ce qui est déjà organisé et ce qu’il reste à préparer.</p>
+        <StatusQuestion
+          label="Votre budget prévisionnel est-il défini ?"
+          value={answers.budgetStatus}
+          options={budgetOptions}
+          onChange={(value) => setAnswer('budgetStatus', value)}
+        />
+        <StatusQuestion
+          label="Le lieu de réception est-il déjà réservé ?"
+          value={answers.venueStatus}
+          options={venueOptions}
+          onChange={(value) => {
+            setAnswer('venueStatus', value);
+            if (value !== 'reserved') setAnswer('venueAddress', undefined);
+          }}
+        />
+        {answers.venueStatus === 'reserved' && (
+          <Field
+            label="Adresse complète du lieu de réception"
+            value={answers.venueAddress}
+            onChange={(value) => setAnswer('venueAddress', value || undefined)}
+            maxLength={300}
+          />
+        )}
+        <StatusQuestion
+          label="Vos prestataires principaux (traiteur, photo/vidéo, musique) sont-ils réservés ?"
+          value={answers.providerStatus}
+          options={providerOptions}
+          onChange={(value) => setAnswer('providerStatus', value)}
+        />
+      </div>
+    );
+  };
+
+  const renderGuestPreparation = () => {
+    return (
+      <div className="space-y-5">
+        <StatusQuestion
+          label="Votre liste d’invités est-elle prête ?"
+          value={answers.guestListStatus}
+          options={guestListOptions}
+          onChange={(value) => setAnswer('guestListStatus', value)}
+        />
+        <StatusQuestion
+          label="Les invités sont-ils déjà répartis par table ?"
+          value={answers.seatingStatus}
+          options={seatingOptions}
+          onChange={(value) => setAnswer('seatingStatus', value)}
+        />
       </div>
     );
   };
@@ -743,17 +776,12 @@ export default function AcquisitionWizard() {
       case 'date':
         return (
           <div className="space-y-2">
-            <Choice title="Date exacte" selected={answers.dateMode === 'exact'} onClick={() => {
+            <Choice title="Je connais la date" selected={answers.dateMode === 'exact'} onClick={() => {
               setAnswer('dateMode', 'exact');
               setAnswer('eventPeriod', undefined);
             }} />
             {answers.dateMode === 'exact' && <Field label="Date du mariage" type="date" value={answers.eventDate} onChange={(value) => setAnswer('eventDate', value || undefined)} />}
-            <Choice title="Période approximative" selected={answers.dateMode === 'period'} onClick={() => {
-              setAnswer('dateMode', 'period');
-              setAnswer('eventDate', undefined);
-            }} />
-            {answers.dateMode === 'period' && <Field label="Période envisagée" value={answers.eventPeriod} onChange={(value) => setAnswer('eventPeriod', value || undefined)} placeholder="Par exemple : mars 2027" />}
-            <Choice title="Pas encore fixée" selected={answers.dateMode === 'unknown'} onClick={() => {
+            <Choice title="La date n’est pas encore définie" selected={answers.dateMode === 'unknown'} onClick={() => {
               setAnswer('dateMode', 'unknown');
               setAnswer('eventDate', undefined);
               setAnswer('eventPeriod', undefined);
@@ -775,106 +803,10 @@ export default function AcquisitionWizard() {
         );
       case 'quantity':
         return renderQuantity();
-      case 'venues':
-        return renderVenues();
-      case 'style':
-        return (
-          <div className="space-y-2">
-            {modelLabels.map(({ value, label, hint }) => (
-              <Choice key={value} title={label} description={hint} selected={answers.model === value} onClick={() => setAnswer('model', value)} />
-            ))}
-            <p className="mt-5 text-sm font-semibold">Palette de couleurs, facultative</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {COLOR_HARMONIES.slice(0, 3).map((palette) => (
-                <button
-                  type="button"
-                  key={palette.name}
-                  aria-pressed={answers.colors === palette.name}
-                  onClick={() => setAnswer('colors', palette.name)}
-                  className={`flex min-h-12 items-center gap-3 rounded-xl border bg-white px-3 text-left text-sm dark:bg-gray-900 ${
-                    answers.colors === palette.name ? 'border-violet-500' : 'border-gray-200 dark:border-gray-700'
-                  }`}
-                >
-                  <span className="flex -space-x-1" aria-hidden="true">
-                    <span className="h-5 w-5 rounded-full border border-white" style={{ backgroundColor: palette.ink }} />
-                    <span className="h-5 w-5 rounded-full border border-white" style={{ backgroundColor: palette.light }} />
-                  </span>
-                  {palette.name}
-                </button>
-              ))}
-            </div>
-            <Field label="Ou mes couleurs, avec mes mots" value={answers.colors && !COLOR_HARMONIES.slice(0, 3).some((palette) => palette.name === answers.colors) ? answers.colors : ''} onChange={(value) => setAnswer('colors', value || undefined)} placeholder="Par exemple : mauve et crème" />
-            <details className="mt-4 rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
-              <summary className="flex min-h-11 cursor-pointer items-center px-4 py-2 text-sm font-medium">
-                Ajouter les prénoms et un message (facultatif)
-              </summary>
-              <div className="border-t border-gray-100 px-4 pb-4 dark:border-gray-800">
-                <Field
-                  label="Prénoms à afficher sur l’invitation"
-                  value={answers.displayNames}
-                  onChange={(value) => setAnswer('displayNames', value || undefined)}
-                  placeholder="Prénoms des mariés"
-                />
-                <TextArea label="Votre texte, si vous l’avez déjà" value={answers.invitationText} onChange={(value) => setAnswer('invitationText', value || undefined)} maxLength={3000} />
-                <p className="mt-2 text-xs text-gray-500">Vous pouvez aussi confier sa rédaction au concepteur.</p>
-              </div>
-            </details>
-            <p className="mt-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400">Les photos pourront être transmises au concepteur après l’envoi de la demande.</p>
-          </div>
-        );
-      case 'eventDetails':
-        return (
-          <div className="space-y-3">
-            <p className="text-sm text-gray-600 dark:text-gray-300">Remplissez uniquement les rubriques déjà décidées ; vous pourrez les compléter plus tard.</p>
-            <details className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
-              <summary className="flex min-h-12 cursor-pointer items-center px-4 py-3 text-sm font-medium">Programme</summary>
-              <div className="border-t border-gray-100 px-4 pb-4 dark:border-gray-800">
-                <TextArea label="Horaires et activités" value={answers.program} onChange={(value) => setAnswer('program', value || undefined)} maxLength={3000} />
-              </div>
-            </details>
-            <details className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
-              <summary className="flex min-h-12 cursor-pointer items-center px-4 py-3 text-sm font-medium">Tenue et boissons</summary>
-              <div className="border-t border-gray-100 px-4 pb-4 dark:border-gray-800">
-                <Field label="Tenue, dress code ou couleurs" value={answers.dressCode} onChange={(value) => setAnswer('dressCode', value || undefined)} placeholder="Facultatif" />
-                <TextArea label="Boissons prévues" value={answers.drinks} onChange={(value) => setAnswer('drinks', value || undefined)} maxLength={1000} />
-              </div>
-            </details>
-            <details className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
-              <summary className="flex min-h-12 cursor-pointer items-center px-4 py-3 text-sm font-medium">Musique</summary>
-              <div className="border-t border-gray-100 px-4 pb-4 dark:border-gray-800">
-                <Field label="Titre, artiste ou préférence musicale" value={answers.music} onChange={(value) => setAnswer('music', value || undefined)} placeholder="Facultatif" />
-              </div>
-            </details>
-          </div>
-        );
-      case 'guestDetails':
-        return (
-          <div className="space-y-3">
-            <Field label="Date limite de confirmation" type="date" value={answers.rsvpDeadline} onChange={(value) => setAnswer('rsvpDeadline', value || undefined)} />
-            <details className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
-              <summary className="flex min-h-12 cursor-pointer items-center px-4 py-3 text-sm font-medium">Liste des invités et tables (facultatif)</summary>
-              <div className="border-t border-gray-100 p-4 dark:border-gray-800">
-                <div className="space-y-2">
-                  {[
-                    ['ready', 'Ma liste est prête'],
-                    ['later', 'À transmettre plus tard'],
-                    ['not_needed', 'Non nécessaire'],
-                  ].map(([value, label]) => (
-                    <Choice key={value} title={label} selected={answers.guestListPlan === value} onClick={() => setAnswer('guestListPlan', value as NonNullable<AcquisitionAnswers['guestListPlan']>)} />
-                  ))}
-                </div>
-                <p className="mt-3 text-xs leading-relaxed text-gray-500">La liste et le plan de tables pourront être transmis au concepteur de manière privée après votre demande.</p>
-                <TextArea label="Précisions" value={answers.guestNotes} onChange={(value) => setAnswer('guestNotes', value || undefined)} maxLength={1000} />
-              </div>
-            </details>
-            <details className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
-              <summary className="flex min-h-12 cursor-pointer items-center px-4 py-3 text-sm font-medium">Autres précisions (facultatif)</summary>
-              <div className="border-t border-gray-100 px-4 pb-4 dark:border-gray-800">
-                <TextArea label="Informations complémentaires" value={answers.notes} onChange={(value) => setAnswer('notes', value || undefined)} maxLength={2000} />
-              </div>
-            </details>
-          </div>
-        );
+      case 'preparations':
+        return renderPreparations();
+      case 'guestPreparation':
+        return renderGuestPreparation();
       case 'contact':
         return (
           <>
@@ -921,11 +853,6 @@ export default function AcquisitionWizard() {
             <button type="button" disabled={loading} onClick={() => void submit()} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-violet-700 disabled:cursor-wait disabled:opacity-70">
               {loading ? <><LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> Envoi en cours…</> : 'Envoyer ma demande'}
             </button>
-            {mode === 'quick' && (
-              <button type="button" onClick={changeModeToFull} className="mt-3 min-h-11 w-full text-sm font-semibold text-violet-700 underline underline-offset-4 dark:text-violet-300">
-                Ajouter les détails de conception
-              </button>
-            )}
           </>
         );
     }
@@ -933,35 +860,26 @@ export default function AcquisitionWizard() {
 
   function summaryValue(target: Step): string {
     switch (target) {
-      case 'date': return answers.dateMode === 'exact' ? formatDate(answers.eventDate) || 'À préciser' : answers.dateMode === 'period' ? answers.eventPeriod || 'À préciser' : answers.dateMode === 'unknown' ? 'Pas encore fixée' : 'À préciser';
+      case 'date': return answers.dateMode === 'exact' ? formatDate(answers.eventDate) || 'À préciser' : answers.dateMode === 'unknown' ? 'Pas encore définie' : 'À préciser';
       case 'city': return answers.city || (answers.cityUnknown ? 'Ville non précisée' : 'À renseigner');
       case 'quantity': {
         if (!estimate || estimate.quantityMin === null || estimate.quantityMax === null) {
-          if (answers.skippedSteps?.includes('quantity')) return 'Non renseignée';
-          return answers.quantityMode === 'unknown' ? 'Quantité à définir' : 'À préciser';
+          if (answers.skippedSteps?.includes('quantity') || !answers.quantityMode || answers.quantityMode === 'unknown') return 'Non renseignée';
+          return 'À préciser';
         }
         return estimate.quantityMin === estimate.quantityMax
           ? `${estimate.quantityMin} invitation${estimate.quantityMin > 1 ? 's' : ''}${estimate.provisional ? ' · provisoire' : ''}`
           : `${estimate.quantityMin} à ${estimate.quantityMax} invitations`;
       }
-      case 'venues': return answers.venues?.map((venue) => venue.name || venue.address || venue.time).filter(Boolean).join(' · ') || 'À préciser';
-      case 'style': return [
-        modelLabels.find((item) => item.value === answers.model)?.label,
-        answers.colors,
-        answers.displayNames ? `Prénoms : ${answers.displayNames}` : undefined,
-        answers.invitationText ? 'Texte préparé' : undefined,
+      case 'preparations': return [
+        answers.budgetStatus ? `Budget : ${selectedLabel(budgetOptions, answers.budgetStatus)}` : undefined,
+        answers.venueStatus ? `Lieu : ${selectedLabel(venueOptions, answers.venueStatus)}` : undefined,
+        answers.venueAddress,
+        answers.providerStatus ? `Prestataires : ${selectedLabel(providerOptions, answers.providerStatus)}` : undefined,
       ].filter(Boolean).join(' · ') || 'À préciser';
-      case 'eventDetails': return [
-        answers.program ? 'Programme renseigné' : undefined,
-        answers.dressCode ? `Tenue : ${answers.dressCode}` : undefined,
-        answers.drinks ? 'Boissons renseignées' : undefined,
-        answers.music ? `Musique : ${answers.music}` : undefined,
-      ].filter(Boolean).join(' · ') || 'À préciser';
-      case 'guestDetails': return [
-        formatDate(answers.rsvpDeadline) ? `Réponse avant le ${formatDate(answers.rsvpDeadline)}` : undefined,
-        ({ ready: 'Liste prête', later: 'Liste à transmettre plus tard', not_needed: 'Pas de liste à gérer' } as Record<string, string>)[answers.guestListPlan || ''],
-        answers.guestNotes ? 'Détails de liste ajoutés' : undefined,
-        answers.notes ? 'Autres précisions ajoutées' : undefined,
+      case 'guestPreparation': return [
+        answers.guestListStatus ? `Liste : ${selectedLabel(guestListOptions, answers.guestListStatus)}` : undefined,
+        answers.seatingStatus ? `Tables : ${selectedLabel(seatingOptions, answers.seatingStatus)}` : undefined,
       ].filter(Boolean).join(' · ') || 'À préciser';
       default: return '';
     }
@@ -992,30 +910,142 @@ export default function AcquisitionWizard() {
     );
   }
 
+  const exactWeddingDate = answers.dateMode === 'exact' && answers.eventDate
+    ? new Date(`${answers.eventDate}T12:00:00`)
+    : null;
+  const hasValidWeddingDate = exactWeddingDate && !Number.isNaN(exactWeddingDate.getTime());
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const daysRemaining = hasValidWeddingDate
+    ? Math.ceil((exactWeddingDate.getTime() - today.getTime()) / (24 * 60 * 60 * 1000))
+    : null;
+  const weddingAdvice = daysRemaining === null
+    ? ''
+    : daysRemaining > 180
+      ? 'Votre mariage est encore loin. Prenez le temps de poser les grandes décisions, sans précipitation.'
+      : daysRemaining > 60
+        ? 'Une bonne organisation aujourd’hui vous permettra de profiter pleinement de votre mariage demain, avec moins de stress et davantage de sérénité.'
+        : daysRemaining >= 0
+          ? 'Les grandes décisions sont prises. Concentrez-vous maintenant sur les confirmations et les informations utiles à vos invités.'
+          : 'Cette date est déjà passée. Nous pouvons vous accompagner sur une nouvelle invitation ou mettre à jour les informations.';
+  const timelineProgress = hasValidWeddingDate && completedAt
+    ? (() => {
+        const start = completedAt;
+        const end = exactWeddingDate.getTime();
+        if (end <= start) return 100;
+        const elapsed = Math.max(0, today.getTime() - start);
+        const total = end - start;
+        return Math.min(100, Math.max(0, Math.round(elapsed / total * 100)));
+      })()
+    : 0;
+  const applicableChecklistKeys: ChecklistKey[] = [
+    'budget',
+    'venue',
+    'providers',
+    'guestList',
+    'seating',
+    'invitationStyle',
+    'guestResponses',
+    'invitationsSent',
+    'guestsConfirmed',
+    ...(hasValidWeddingDate ? ['date'] as ChecklistKey[] : []),
+  ];
+  const checkedChecklistCount = applicableChecklistKeys.filter((key) => checklist[key]).length;
+  const checklistProgress = applicableChecklistKeys.length
+    ? Math.round(checkedChecklistCount / applicableChecklistKeys.length * 100)
+    : 0;
+
+  const toggleChecklist = (key: ChecklistKey) => {
+    setChecklist((current) => {
+      const next = { ...current, [key]: !current[key] };
+      try {
+        window.localStorage.setItem(
+          `${CONFIRMATION_CHECKLIST_KEY}:${completedReference}`,
+          JSON.stringify(next),
+        );
+      } catch {
+        // Storage is optional; the checklist remains usable for the current page.
+      }
+      return next;
+    });
+  };
+
   if (!hydrated) {
     return <div className="flex min-h-[50vh] items-center justify-center text-sm text-gray-500">Préparation de votre demande…</div>;
   }
 
   if (completedReference) {
     return (
-      <main className="mx-auto w-full max-w-2xl px-5 py-12 sm:py-20">
-        <div className="rounded-3xl border border-gray-200 bg-white p-7 text-center shadow-sm dark:border-gray-700 dark:bg-gray-900 sm:p-10">
-          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-violet-100 text-violet-700 dark:bg-violet-900/50 dark:text-violet-200">
-            <Check className="h-7 w-7" aria-hidden="true" />
-          </span>
-          <p className="mt-6 text-xs font-bold uppercase tracking-wider text-rose-500">Demande reçue</p>
-          <h1 className="mt-2 text-3xl font-extrabold">Merci pour votre demande.</h1>
-          <p className="mt-4 text-base leading-relaxed text-gray-600 dark:text-gray-300">
-            Votre demande a bien été reçue. Un concepteur Eventia vous contactera pour discuter de votre mariage.
+      <main className="mx-auto w-full max-w-2xl px-5 py-6 sm:py-8">
+        {confirmationVisible && (
+          <div role="status" className="fixed left-1/2 top-16 z-[60] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-2 rounded-full bg-violet-700 px-4 py-3 text-sm font-semibold text-white shadow-lg">
+            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Demande reçue · Référence {completedReference}
+          </div>
+        )}
+        <div className="mb-4 flex items-center justify-between gap-4 border-b border-gray-200 pb-4 dark:border-gray-800">
+          <p className="text-sm text-gray-600 dark:text-gray-300">Votre estimation indicative</p>
+          <p className="shrink-0 text-lg font-extrabold text-violet-700 dark:text-violet-300">
+            {estimate?.totalMinCents === null || !estimate
+              ? 'À préciser'
+              : estimate.totalMinCents === estimate.totalMaxCents
+                ? formatAcquisitionUsd(estimate.totalMinCents)
+                : `${formatAcquisitionUsd(estimate.totalMinCents)} – ${formatAcquisitionUsd(estimate.totalMaxCents || 0)}`}
           </p>
-          <p className="mt-5 text-sm text-gray-500">Référence : <span className="font-bold text-gray-800 dark:text-gray-200">{completedReference}</span></p>
         </div>
-        <section className="mt-5 rounded-3xl border border-gray-200 bg-white p-6 dark:border-gray-700 dark:bg-gray-900 sm:p-8" aria-labelledby="submitted-estimate-title">
-          <h2 id="submitted-estimate-title" className="text-xl font-bold">Votre estimation</h2>
-          <p className="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-300">
-            Calculée à partir des informations transmises, cette première estimation peut être révisée après échange sur votre projet et le nombre final d’invitations. Le tarif définitif vous sera confirmé avant tout engagement.
+        {hasValidWeddingDate && (
+          <section className="mt-5 rounded-3xl border border-gray-200 bg-white p-6 dark:border-gray-700 dark:bg-gray-900 sm:p-8" aria-labelledby="wedding-calendar-title">
+            <p className="text-xs font-bold uppercase tracking-wider text-violet-600 dark:text-violet-300">Votre calendrier</p>
+            <h2 id="wedding-calendar-title" className="mt-2 text-xl font-bold">
+              {exactWeddingDate?.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+            </h2>
+            <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+              {daysRemaining !== null && daysRemaining >= 0
+                ? `${daysRemaining} jour${daysRemaining > 1 ? 's' : ''} restant${daysRemaining > 1 ? 's' : ''}`
+                : 'La date est déjà passée'}
+            </p>
+            <div className="mt-5 h-2 overflow-hidden rounded-full bg-violet-100 dark:bg-gray-800" aria-label="Progression temporelle jusqu’au mariage">
+              <div className="h-full rounded-full bg-violet-600 transition-[width]" style={{ width: `${timelineProgress}%` }} />
+            </div>
+            <p className="mt-4 text-sm leading-relaxed text-gray-600 dark:text-gray-300">{weddingAdvice}</p>
+          </section>
+        )}
+        <section className="mt-5 rounded-3xl border border-gray-200 bg-white p-6 dark:border-gray-700 dark:bg-gray-900 sm:p-8" aria-labelledby="preparation-checklist-title">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-violet-600 dark:text-violet-300">Vos préparatifs</p>
+              <h2 id="preparation-checklist-title" className="mt-2 text-xl font-bold">Checklist de préparation</h2>
+            </div>
+            <span className="rounded-full bg-violet-100 px-3 py-1 text-sm font-bold text-violet-700 dark:bg-violet-950/50 dark:text-violet-200">
+              {checklistProgress} %
+            </span>
+          </div>
+          <div className="mt-4 h-2 overflow-hidden rounded-full bg-violet-100 dark:bg-gray-800" aria-label={`Progression des préparatifs : ${checklistProgress} %`}>
+            <div className="h-full rounded-full bg-violet-600 transition-[width]" style={{ width: `${checklistProgress}%` }} />
+          </div>
+          <div className="mt-5 space-y-2">
+            {applicableChecklistKeys.map((key) => (
+              <label key={key} className="flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-gray-200 px-4 py-3 text-sm text-gray-800 dark:border-gray-700 dark:text-gray-200">
+                <input
+                  type="checkbox"
+                  checked={Boolean(checklist[key])}
+                  onChange={() => toggleChecklist(key)}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-violet-600"
+                />
+                <span>{checklistLabels[key]}</span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-4 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+            Cette checklist reste indicative et facultative. Elle ne bloque aucune demande.
           </p>
-          <div className="mt-5">{renderPrice()}</div>
+        </section>
+        <section className="mt-5 rounded-3xl bg-violet-950 p-6 text-white sm:p-8" aria-labelledby="eventia-recommendation-title">
+          <p className="text-xs font-bold uppercase tracking-wider text-violet-200">La recommandation Eventia</p>
+          <h2 id="eventia-recommendation-title" className="mt-2 text-xl font-bold">Des invitations au service de toute votre réception</h2>
+          <p className="mt-3 text-sm leading-relaxed text-violet-100">
+            Une bonne organisation commence par des invitations bien préparées. Eventia vous aide à personnaliser vos invitations, organiser votre liste d’invités, répartir vos tables, suivre les confirmations de présence et faciliter l’accueil de vos invités. Profitez pleinement de votre mariage, chaque détail compte.
+          </p>
         </section>
         <WhatsAppAction />
       </main>
@@ -1055,27 +1085,15 @@ export default function AcquisitionWizard() {
             <>
               <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-rose-500">Demande de conception</p>
               <h1 ref={focusHeading} tabIndex={-1} className="mt-2 text-2xl font-extrabold leading-tight tracking-tight outline-none sm:text-3xl">
-                Par où souhaitez-vous commencer ?
+                Préparez votre mariage
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-gray-600 dark:text-gray-300">
-                Choisissez un parcours rapide ou détaillé. Le tarif de conception est de 0,40 $ par invitation. Votre estimation personnalisée s’affichera après réception de la demande et pourra être révisée après échange.
+                Réunissez les informations essentielles en quelques étapes.
               </p>
-              <div className="mt-6 space-y-3">
-                <button type="button" onClick={() => begin('quick')} className="flex min-h-16 w-full items-center gap-3 rounded-xl bg-violet-600 px-5 py-3 text-left text-white transition-colors hover:bg-violet-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600">
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold">Demande rapide</span>
-                    <span className="mt-1 block text-xs leading-relaxed text-violet-100">4 étapes : date, ville, invitations et coordonnées. Estimation après réception.</span>
-                  </span>
-                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                </button>
-                <button type="button" onClick={() => begin('full')} className="flex min-h-16 w-full items-center gap-3 rounded-xl border border-gray-200 bg-white px-5 py-3 text-left text-gray-700 transition-colors hover:border-violet-400 hover:text-violet-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:text-violet-300">
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold">Demande détaillée</span>
-                    <span className="mt-1 block text-xs leading-relaxed text-gray-500 dark:text-gray-400">8 étapes, avec lieux, style et préparation. Estimation après réception.</span>
-                  </span>
-                </button>
-              </div>
-              <Narration key="welcome" narration={ACQUISITION_NARRATIONS.welcome} onError={() => undefined} />
+              <button type="button" onClick={begin} className="mt-6 flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-violet-700">
+                Commencer
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
             </>
           ) : (
             <>
@@ -1107,7 +1125,6 @@ export default function AcquisitionWizard() {
                   </div>
                 </>
               )}
-              {narration && <Narration key={availableNarration} narration={narration} onError={() => setError('La narration n’a pas pu être lue. Vous pouvez continuer sans audio.')} />}
             </>
           )}
 

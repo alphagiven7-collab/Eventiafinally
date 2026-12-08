@@ -1,7 +1,18 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Check, LoaderCircle } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ClipboardCheck,
+  LayoutGrid,
+  LoaderCircle,
+  MapPin,
+  Sparkles,
+  UsersRound,
+  Wallet,
+} from 'lucide-react';
 import { WhatsAppGlyph } from '@/components/landing/WhatsAppFloat';
 import { TEAM_WHATSAPP_URL } from '@/constants/contact';
 import { PRICE_PER_GUEST_USD } from '@/constants/pricing';
@@ -93,46 +104,56 @@ const checklistQuestions = [
   {
     key: 'budgetStatus',
     title: 'Le budget prévisionnel est-il défini ?',
+    description: 'Gardez une vision claire des dépenses à prévoir.',
+    icon: Wallet,
     options: [
-      { value: 'defined', label: 'Oui' },
-      { value: 'in_progress', label: 'En cours' },
-      { value: 'not_defined', label: 'Pas encore' },
+      { value: 'defined', label: 'Oui', tone: 'ready' },
+      { value: 'in_progress', label: 'En cours', tone: 'progress' },
+      { value: 'not_defined', label: 'Pas encore', tone: 'todo' },
     ],
   },
   {
     key: 'venueStatus',
     title: 'Le lieu de réception est-il réservé ?',
+    description: 'Le lieu influence plusieurs décisions importantes.',
+    icon: MapPin,
     options: [
-      { value: 'reserved', label: 'Réservé' },
-      { value: 'searching', label: 'En cours' },
-      { value: 'not_selected', label: 'Pas encore' },
+      { value: 'reserved', label: 'Réservé', tone: 'ready' },
+      { value: 'searching', label: 'En cours', tone: 'progress' },
+      { value: 'not_selected', label: 'Pas encore', tone: 'todo' },
     ],
   },
   {
     key: 'providerStatus',
     title: 'Les prestataires principaux sont-ils réservés ?',
+    description: 'Par exemple : traiteur, photo/vidéo, musique.',
+    icon: UsersRound,
     options: [
-      { value: 'all_reserved', label: 'Tous' },
-      { value: 'some_reserved', label: 'Certains' },
-      { value: 'not_reserved', label: 'Aucun' },
+      { value: 'all_reserved', label: 'Tous', tone: 'ready' },
+      { value: 'some_reserved', label: 'Certains', tone: 'progress' },
+      { value: 'not_reserved', label: 'Aucun', tone: 'todo' },
     ],
   },
   {
     key: 'guestListStatus',
     title: 'La liste des invités est-elle prête ?',
+    description: 'Une liste à jour aide à éviter les oublis.',
+    icon: ClipboardCheck,
     options: [
-      { value: 'ready', label: 'Prête' },
-      { value: 'in_progress', label: 'En cours' },
-      { value: 'not_started', label: 'Pas encore' },
+      { value: 'ready', label: 'Prête', tone: 'ready' },
+      { value: 'in_progress', label: 'En cours', tone: 'progress' },
+      { value: 'not_started', label: 'Pas encore', tone: 'todo' },
     ],
   },
   {
     key: 'seatingStatus',
     title: 'Le plan de table est-il prêt ?',
+    description: 'Vous pourrez l’ajuster au fil des confirmations.',
+    icon: LayoutGrid,
     options: [
-      { value: 'assigned', label: 'Prêt' },
-      { value: 'in_progress', label: 'En cours' },
-      { value: 'not_started', label: 'Pas encore' },
+      { value: 'assigned', label: 'Prêt', tone: 'ready' },
+      { value: 'in_progress', label: 'En cours', tone: 'progress' },
+      { value: 'not_started', label: 'Pas encore', tone: 'todo' },
     ],
   },
 ] as const;
@@ -174,6 +195,7 @@ export default function AcquisitionFlow() {
   const progress = questions[questionIndex]?.step || 1;
   const priorities = preparationPriorities(answers);
   const checklistProgress = scorePreparation(answers);
+  const checklistAnsweredCount = checklistQuestions.filter((question) => answers[question.key] !== undefined).length;
 
   useEffect(() => {
     try {
@@ -586,42 +608,99 @@ export default function AcquisitionFlow() {
 
           {stage === 'checklist' && (
             <section>
-              <p className="text-xs font-bold uppercase tracking-[0.16em] text-violet-300">Vos préparatifs</p>
-              <h1 className="mt-2 text-3xl font-extrabold">Checklist d’organisation</h1>
-              <div className="mt-5 flex items-center justify-between rounded-2xl border border-violet-800 bg-violet-950/50 p-4">
-                <div>
-                  <p className="text-sm font-semibold">Votre préparation</p>
-                  <p className="mt-1 text-xs text-violet-200">En cours = un demi-point · pas encore = zéro</p>
-                </div>
-                <span className="text-2xl font-extrabold text-violet-200">{checklistProgress} %</span>
-              </div>
-              <div className="mt-5 space-y-3">
-                {checklistQuestions.map((question) => (
-                  <fieldset key={question.key} className="rounded-xl border border-gray-800 bg-gray-900/70 p-4">
-                    <legend className="px-1 text-sm font-semibold">{question.title}</legend>
-                    <div className="mt-2 grid grid-cols-3 gap-2">
-                      {question.options.map((option) => (
-                        <Choice
-                          key={option.value}
-                          label={option.label}
-                          selected={answers[question.key] === option.value}
-                          onClick={() => void updateChecklist(question.key, option.value)}
-                          compact
-                          disabled={saving}
-                        />
-                      ))}
+              <div className="relative overflow-hidden rounded-3xl border border-violet-400/20 bg-gradient-to-br from-violet-950 via-gray-900 to-indigo-950 p-5 shadow-xl shadow-violet-950/20 sm:p-6">
+                <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-14 h-40 w-40 rounded-full bg-violet-500/10 blur-3xl" />
+                <div className="relative flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-violet-300">Vos préparatifs</p>
+                    <h1 className="mt-2 text-2xl font-extrabold leading-tight sm:text-3xl">Votre checklist, simplement.</h1>
+                    <p className="mt-2 max-w-xs text-sm leading-relaxed text-violet-100/80">Cinq repères pour voir ce qui est prêt et ce qui mérite votre attention.</p>
+                  </div>
+                  <div
+                    className="grid h-[76px] w-[76px] shrink-0 place-items-center rounded-full p-1 shadow-lg shadow-violet-950/50"
+                    style={{ background: `conic-gradient(#c4b5fd 0 ${checklistProgress}%, rgba(196, 181, 253, 0.18) ${checklistProgress}% 100%)` }}
+                    role="img"
+                    aria-label={`Préparation : ${checklistProgress} pour cent`}
+                  >
+                    <div className="flex h-full w-full flex-col items-center justify-center rounded-full bg-gray-950">
+                      <span className="text-xl font-extrabold leading-none text-white">{checklistProgress}%</span>
+                      <span className="mt-1 text-[9px] font-semibold uppercase tracking-wider text-violet-300">prêt</span>
                     </div>
-                  </fieldset>
-                ))}
+                  </div>
+                </div>
+                <div className="relative mt-5">
+                  <div className="h-2 overflow-hidden rounded-full bg-violet-100/10">
+                    <div className="h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-300 transition-[width]" style={{ width: `${checklistProgress}%` }} />
+                  </div>
+                  <div className="mt-2 flex items-center justify-between text-[11px] text-violet-200/80">
+                    <span>{checklistAnsweredCount} sur {checklistQuestions.length} repères renseignés</span>
+                    <span>En cours = ½ point</span>
+                  </div>
+                </div>
               </div>
-              <div className="mt-6 rounded-2xl border border-amber-300/25 bg-amber-400/10 p-4">
-                <h2 className="font-bold text-amber-100">Vos 3 priorités</h2>
+              <div className="mt-6 space-y-3">
+                {checklistQuestions.map((question, index) => {
+                  const Icon = question.icon;
+                  const selectedOption = question.options.find((option) => answers[question.key] === option.value);
+                  return (
+                    <fieldset key={question.key} className={`rounded-2xl border bg-gray-900/75 p-4 shadow-lg shadow-black/10 transition-colors ${selectedOption ? 'border-violet-400/30' : 'border-gray-800'}`}>
+                      <legend className="flex w-full items-center gap-3">
+                        <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${selectedOption ? 'bg-violet-500/15 text-violet-200' : 'bg-gray-800 text-gray-400'}`}>
+                          <Icon className="h-5 w-5" aria-hidden="true" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[10px] font-bold uppercase tracking-[0.14em] text-violet-300/80">Repère 0{index + 1}</span>
+                          <span className="mt-0.5 block text-sm font-bold leading-snug text-gray-100">{question.title}</span>
+                        </span>
+                        {selectedOption && <span className="rounded-full bg-violet-500/15 px-2.5 py-1 text-[10px] font-bold text-violet-200">{selectedOption.label}</span>}
+                      </legend>
+                      <p className="ml-14 mt-1 text-xs leading-relaxed text-gray-400">{question.description}</p>
+                      <div className="mt-4 grid grid-cols-3 gap-2">
+                        {question.options.map((option) => (
+                          <ReadinessChoice
+                            key={option.value}
+                            label={option.label}
+                            tone={option.tone}
+                            selected={answers[question.key] === option.value}
+                            onClick={() => void updateChecklist(question.key, option.value)}
+                            disabled={saving}
+                          />
+                        ))}
+                      </div>
+                    </fieldset>
+                  );
+                })}
+              </div>
+              <div className="mt-6 overflow-hidden rounded-3xl border border-violet-400/20 bg-gradient-to-br from-violet-950/80 to-gray-900 p-5 sm:p-6">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-400/15 text-violet-200">
+                    <Sparkles className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-violet-300">À garder en tête</p>
+                    <h2 className="mt-1 text-lg font-extrabold text-white">Vos 3 priorités</h2>
+                    <p className="mt-1 text-xs leading-relaxed text-violet-100/70">Elles se basent sur vos réponses « Pas encore » et « Aucun ».</p>
+                  </div>
+                </div>
                 {priorities.length ? (
-                  <ol className="mt-3 list-inside list-decimal space-y-2 text-sm text-amber-50">
-                    {priorities.map((priority) => <li key={priority}>{priority}</li>)}
+                  <ol className="mt-5 space-y-2">
+                    {priorities.map((priority, index) => (
+                      <li key={priority} className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.04] px-3 py-3 text-sm text-violet-50">
+                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-violet-400/15 text-xs font-extrabold text-violet-200">{index + 1}</span>
+                        <span>{priority}</span>
+                      </li>
+                    ))}
                   </ol>
                 ) : (
-                  <p className="mt-2 text-sm text-amber-50">Aucune réponse « Pas encore » ou « Aucun » pour le moment.</p>
+                  checklistAnsweredCount === checklistQuestions.length ? (
+                    <p className="mt-5 flex items-center gap-2 rounded-xl border border-emerald-300/15 bg-emerald-300/[0.06] px-3 py-3 text-sm text-emerald-100">
+                      <Check className="h-4 w-4 shrink-0" aria-hidden="true" /> Aucun point « Pas encore » ou « Aucun » à signaler pour le moment.
+                    </p>
+                  ) : (
+                    <p className="mt-5 rounded-xl border border-violet-300/10 bg-white/[0.04] px-3 py-3 text-sm text-violet-100/80">
+                      Vos réponses « Pas encore » et « Aucun » feront apparaître ici les points à prioriser.
+                    </p>
+                  )
                 )}
               </div>
               {error && <ErrorMessage>{error}</ErrorMessage>}
@@ -693,6 +772,35 @@ function OptionChoices<T extends string | boolean>({ options, selected, onSelect
         />
       ))}
     </>
+  );
+}
+
+function ReadinessChoice({ label, tone, selected, onClick, disabled }: {
+  label: string;
+  tone: 'ready' | 'progress' | 'todo';
+  selected: boolean;
+  onClick: () => void;
+  disabled: boolean;
+}) {
+  const selectedStyle = {
+    ready: 'border-violet-300 bg-violet-500/20 text-violet-100',
+    progress: 'border-amber-300/70 bg-amber-400/10 text-amber-100',
+    todo: 'border-gray-500 bg-gray-800 text-gray-100',
+  }[tone];
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={selected}
+      className={`flex min-h-11 items-center justify-center gap-1 rounded-xl border px-1.5 text-[10px] font-bold transition-all disabled:cursor-wait disabled:opacity-50 sm:px-2 sm:text-xs ${
+        selected ? `${selectedStyle} shadow-sm` : 'border-gray-700 bg-gray-950/70 text-gray-400 hover:border-violet-500/70 hover:text-gray-100'
+      }`}
+    >
+      {selected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+      <span>{label}</span>
+    </button>
   );
 }
 

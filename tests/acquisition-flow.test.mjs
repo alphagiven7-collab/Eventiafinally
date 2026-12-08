@@ -18,6 +18,7 @@ require.extensions['.ts'] = (module, filename) => {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const schema = require(resolve(root, 'src/lib/acquisition/schema.ts'));
 const { normalizeAcquisitionPhone } = require(resolve(root, 'src/lib/acquisition/phone.ts'));
+const { preparationPriorities, scorePreparation } = require(resolve(root, 'src/lib/acquisition/readiness.ts'));
 
 test('quick requests remove complete-only and skipped answers', () => {
   const brief = schema.activeAcquisitionAnswers({
@@ -183,4 +184,55 @@ test('normalizes common DRC phone formats without accepting ambiguous values', (
   assert.equal(normalizeAcquisitionPhone('845370370'), '+243845370370');
   assert.equal(normalizeAcquisitionPhone('+33 6 12 34 56 78'), '+33612345678');
   assert.equal(normalizeAcquisitionPhone('0845'), null);
+});
+
+test('scores preparation states with half credit for work in progress', () => {
+  assert.equal(scorePreparation({
+    budgetStatus: 'defined',
+    venueStatus: 'searching',
+    providerStatus: 'some_reserved',
+    guestListStatus: 'in_progress',
+    seatingStatus: 'not_started',
+  }), 50);
+  assert.equal(scorePreparation({
+    budgetStatus: 'defined',
+    venueStatus: 'reserved',
+    providerStatus: 'all_reserved',
+    guestListStatus: 'ready',
+    seatingStatus: 'assigned',
+  }), 100);
+  assert.equal(scorePreparation({}), 0);
+});
+
+test('shows at most three unanswered organization priorities', () => {
+  assert.deepEqual(preparationPriorities({
+    invitationMethod: 'not_yet',
+    rsvpMethod: 'no_follow_up',
+    budgetStatus: 'not_defined',
+    venueStatus: 'not_selected',
+    providerStatus: 'not_reserved',
+  }), [
+    'Préparer et envoyer les invitations.',
+    'Mettre en place le suivi des confirmations.',
+    'Définir un budget prévisionnel.',
+  ]);
+});
+
+test('accepts and retains the new assessment answers in quick submissions', () => {
+  const parsed = schema.acquisitionAnswersSchema.safeParse({
+    eventTiming: 'one_to_three_months',
+    quantityBand: 'over_300',
+    quantityMode: 'exact',
+    quantity: 350,
+    organizer: 'planner',
+    invitationMethod: 'not_yet',
+    rsvpMethod: 'no_follow_up',
+    outOfTownGuests: true,
+    biggestConcern: 'confirmations',
+  });
+  assert.equal(parsed.success, true);
+  const brief = schema.activeAcquisitionAnswers(parsed.data, 'quick');
+  assert.equal(brief.quantity, 350);
+  assert.equal(brief.invitationMethod, 'not_yet');
+  assert.equal(brief.outOfTownGuests, true);
 });

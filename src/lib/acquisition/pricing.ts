@@ -1,5 +1,7 @@
-export const ACQUISITION_PRICE_VERSION = 'design-usd-0.40-v1';
-export const ACQUISITION_UNIT_PRICE_CENTS = 40;
+import { PRICE_PER_GUEST_USD } from '../../constants/pricing';
+
+export const ACQUISITION_PRICE_VERSION = 'design-usd-0.30-v1';
+export const ACQUISITION_UNIT_PRICE_CENTS = Math.round(PRICE_PER_GUEST_USD * 100);
 export const MAX_ACQUISITION_INVITATIONS = 10_000;
 
 export type AcquisitionQuantity =

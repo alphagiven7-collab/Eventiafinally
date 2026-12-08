@@ -1,0 +1,724 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, Check, LoaderCircle } from 'lucide-react';
+import { WhatsAppGlyph } from '@/components/landing/WhatsAppFloat';
+import { TEAM_WHATSAPP_URL } from '@/constants/contact';
+import { PRICE_PER_GUEST_USD } from '@/constants/pricing';
+import {
+  activeAcquisitionAnswers,
+  acquisitionAnswersSchema,
+  quantityInputFromAnswers,
+  type AcquisitionAnswers,
+} from '@/lib/acquisition/schema';
+import { calculateAcquisitionEstimate, formatAcquisitionUsd } from '@/lib/acquisition/pricing';
+import { normalizeAcquisitionPhone } from '@/lib/acquisition/phone';
+import { preparationPriorities, scorePreparation } from '@/lib/acquisition/readiness';
+import { trackPixel, trackPixelCustom, trackPixelOnce } from '@/lib/analytics/pixel';
+
+type ContactDetails = { name: string; phone: string; consent: boolean };
+type Stage = 'contact' | 'questions' | 'confirmation' | 'checklist' | 'complete';
+type QuestionId = 'timing' | 'quantity' | 'organizer' | 'invitationMethod' | 'rsvpMethod' | 'outOfTownGuests' | 'biggestConcern';
+type Question = { id: QuestionId; step: number; title: string; description: string };
+type Option<T extends string | boolean> = { value: T; label: string; risk?: string };
+
+const REQUEST_KEY = 'eventia-acquisition-request-key-v2';
+const FLOW_STATE_KEY = 'eventia-acquisition-flow-v2';
+
+const questions: Question[] = [
+  { id: 'timing', step: 1, title: 'Dans combien de temps a lieu l’événement ?', description: 'Un délai court laisse moins de temps pour coordonner les détails.' },
+  { id: 'quantity', step: 2, title: 'Combien d’invitations prévoyez-vous ?', description: 'Choisissez la tranche qui se rapproche le plus de votre liste.' },
+  { id: 'organizer', step: 3, title: 'Qui gère l’organisation ?', description: 'Une personne référente facilite les décisions et le suivi.' },
+  { id: 'invitationMethod', step: 4, title: 'Comment envoyez-vous les invitations aujourd’hui ?', description: 'Le mode d’envoi influence la facilité du suivi.' },
+  { id: 'rsvpMethod', step: 5, title: 'Comment suivez-vous les confirmations de présence ?', description: 'Un suivi clair évite les oublis et les relances de dernière minute.' },
+  { id: 'outOfTownGuests', step: 6, title: 'Des invités vivent-ils hors de la ville ou à l’étranger ?', description: 'Ils ont souvent besoin des informations pratiques plus tôt.' },
+  { id: 'biggestConcern', step: 6, title: 'Quel est votre plus grand souci ?', description: 'Cela nous aide à identifier le point qui mérite le plus d’attention.' },
+];
+
+const quantityBands = [
+  { value: 'under_50', label: 'Moins de 50', max: 49 },
+  { value: '50_100', label: '50 à 100', max: 100 },
+  { value: '100_150', label: '100 à 150', max: 150 },
+  { value: '150_200', label: '150 à 200', max: 200 },
+  { value: '200_250', label: '200 à 250', max: 250 },
+  { value: '250_300', label: '250 à 300', max: 300 },
+  { value: 'over_300', label: 'Plus de 300', max: 350 },
+] as const;
+
+const timingOptions: readonly Option<NonNullable<AcquisitionAnswers['eventTiming']>>[] = [
+  { value: 'under_month', label: 'Moins d’un mois', risk: 'Le délai est court : clarifier les priorités dès maintenant peut éviter les urgences.' },
+  { value: 'one_to_three_months', label: '1 à 3 mois', risk: 'Le calendrier avance vite ; mieux vaut fixer les décisions importantes sans tarder.' },
+  { value: 'three_to_six_months', label: '3 à 6 mois' },
+  { value: 'over_six_months', label: 'Plus de 6 mois' },
+];
+const organizerOptions: readonly Option<NonNullable<AcquisitionAnswers['organizer']>>[] = [
+  { value: 'self', label: 'Vous', risk: 'Porter seul(e) l’organisation peut rendre le suivi de chaque détail plus lourd.' },
+  { value: 'family', label: 'La famille', risk: 'Quand plusieurs proches s’organisent, les informations peuvent se disperser.' },
+  { value: 'planner', label: 'Un wedding planner' },
+];
+const invitationOptions: readonly Option<NonNullable<AcquisitionAnswers['invitationMethod']>>[] = [
+  { value: 'paper', label: 'Papier', risk: 'Avec des invitations papier, les changements et réponses peuvent être difficiles à centraliser.' },
+  { value: 'whatsapp', label: 'WhatsApp', risk: 'Sans liste centralisée, les réponses WhatsApp peuvent se perdre dans les conversations.' },
+  { value: 'not_yet', label: 'Pas encore', risk: 'Sans invitations envoyées, les invités ont moins de temps pour s’organiser et répondre.' },
+];
+const rsvpOptions: readonly Option<NonNullable<AcquisitionAnswers['rsvpMethod']>>[] = [
+  { value: 'notebook', label: 'Carnet', risk: 'Un carnet peut être difficile à partager et à actualiser quand les réponses arrivent.' },
+  { value: 'calls', label: 'Appels', risk: 'Les appels demandent du temps et les réponses peuvent rester difficiles à consolider.' },
+  { value: 'no_follow_up', label: 'Pas de suivi', risk: 'Sans suivi des réponses, le nombre de présents risque de rester incertain.' },
+];
+const outOfTownOptions: readonly Option<NonNullable<AcquisitionAnswers['outOfTownGuests']>>[] = [
+  { value: true, label: 'Oui', risk: 'Les invités éloignés ont besoin d’informations pratiques et d’un délai suffisant.' },
+  { value: false, label: 'Non' },
+];
+const concernOptions: readonly Option<NonNullable<AcquisitionAnswers['biggestConcern']>>[] = [
+  { value: 'guest_list', label: 'Liste d’invités', risk: 'Une liste pas à jour peut entraîner des oublis ou des doublons.' },
+  { value: 'confirmations', label: 'Confirmations', risk: 'Sans visibilité sur les réponses, le nombre de présents reste incertain.' },
+  { value: 'seating', label: 'Plan de table', risk: 'Préparer les tables tard peut compliquer l’accueil des invités.' },
+  { value: 'budget', label: 'Budget', risk: 'Un budget peu suivi rend les dépenses restantes plus difficiles à anticiper.' },
+];
+
+function getSelectedRisk(question: QuestionId, answers: AcquisitionAnswers): string | undefined {
+  switch (question) {
+    case 'timing': return timingOptions.find((option) => option.value === answers.eventTiming)?.risk;
+    case 'organizer': return organizerOptions.find((option) => option.value === answers.organizer)?.risk;
+    case 'invitationMethod': return invitationOptions.find((option) => option.value === answers.invitationMethod)?.risk;
+    case 'rsvpMethod': return rsvpOptions.find((option) => option.value === answers.rsvpMethod)?.risk;
+    case 'outOfTownGuests': return outOfTownOptions.find((option) => option.value === answers.outOfTownGuests)?.risk;
+    case 'biggestConcern': return concernOptions.find((option) => option.value === answers.biggestConcern)?.risk;
+    case 'quantity': return undefined;
+  }
+}
+
+const checklistQuestions = [
+  {
+    key: 'budgetStatus',
+    title: 'Le budget prévisionnel est-il défini ?',
+    options: [
+      { value: 'defined', label: 'Oui' },
+      { value: 'in_progress', label: 'En cours' },
+      { value: 'not_defined', label: 'Pas encore' },
+    ],
+  },
+  {
+    key: 'venueStatus',
+    title: 'Le lieu de réception est-il réservé ?',
+    options: [
+      { value: 'reserved', label: 'Réservé' },
+      { value: 'searching', label: 'En cours' },
+      { value: 'not_selected', label: 'Pas encore' },
+    ],
+  },
+  {
+    key: 'providerStatus',
+    title: 'Les prestataires principaux sont-ils réservés ?',
+    options: [
+      { value: 'all_reserved', label: 'Tous' },
+      { value: 'some_reserved', label: 'Certains' },
+      { value: 'not_reserved', label: 'Aucun' },
+    ],
+  },
+  {
+    key: 'guestListStatus',
+    title: 'La liste des invités est-elle prête ?',
+    options: [
+      { value: 'ready', label: 'Prête' },
+      { value: 'in_progress', label: 'En cours' },
+      { value: 'not_started', label: 'Pas encore' },
+    ],
+  },
+  {
+    key: 'seatingStatus',
+    title: 'Le plan de table est-il prêt ?',
+    options: [
+      { value: 'assigned', label: 'Prêt' },
+      { value: 'in_progress', label: 'En cours' },
+      { value: 'not_started', label: 'Pas encore' },
+    ],
+  },
+] as const;
+
+const stepKey: Record<QuestionId, keyof AcquisitionAnswers> = {
+  timing: 'eventTiming',
+  quantity: 'quantityBand',
+  organizer: 'organizer',
+  invitationMethod: 'invitationMethod',
+  rsvpMethod: 'rsvpMethod',
+  outOfTownGuests: 'outOfTownGuests',
+  biggestConcern: 'biggestConcern',
+};
+
+function isStage(value: unknown): value is Stage {
+  return value === 'questions' || value === 'confirmation' || value === 'checklist' || value === 'complete';
+}
+
+function filterPhoneInput(value: string): string {
+  const filtered = value.replace(/[^\d+]/g, '');
+  const digits = filtered.replace(/\+/g, '');
+  return `${filtered.startsWith('+') ? '+' : ''}${digits}`.slice(0, 16);
+}
+
+export default function AcquisitionFlow() {
+  const [stage, setStage] = useState<Stage>('contact');
+  const [resumeStage, setResumeStage] = useState<Stage>('questions');
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [answers, setAnswers] = useState<AcquisitionAnswers>({});
+  const [contact, setContact] = useState<ContactDetails>({ name: '', phone: '', consent: false });
+  const [reference, setReference] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [awarenessMessage, setAwarenessMessage] = useState('');
+  const keyRef = useRef('');
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+
+  const estimate = useMemo(() => calculateAcquisitionEstimate(quantityInputFromAnswers(answers)), [answers]);
+  const progress = questions[questionIndex]?.step || 1;
+  const priorities = preparationPriorities(answers);
+  const checklistProgress = scorePreparation(answers);
+
+  useEffect(() => {
+    try {
+      keyRef.current = window.sessionStorage.getItem(REQUEST_KEY) || '';
+      const saved = window.sessionStorage.getItem(FLOW_STATE_KEY);
+      if (saved) {
+        const state = JSON.parse(saved) as {
+          reference?: unknown;
+          stage?: unknown;
+          questionIndex?: unknown;
+          answers?: unknown;
+        };
+        const parsed = acquisitionAnswersSchema.safeParse(state.answers);
+        if (parsed.success && typeof state.reference === 'string' && isStage(state.stage) && state.stage !== 'complete') {
+          // Session recovery intentionally hydrates user state from browser storage.
+          // eslint-disable-next-line react-hooks/set-state-in-effect
+          setAnswers(parsed.data);
+          setReference(state.reference);
+          setResumeStage(state.stage);
+          setQuestionIndex(typeof state.questionIndex === 'number' ? Math.min(Math.max(state.questionIndex, 0), questions.length - 1) : 0);
+        }
+      }
+    } catch {
+      try {
+        window.sessionStorage.removeItem(FLOW_STATE_KEY);
+      } catch {
+        // Storage is optional; the contact form remains usable.
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!reference || stage === 'complete') return;
+    try {
+      window.sessionStorage.setItem(FLOW_STATE_KEY, JSON.stringify({
+        reference,
+        stage,
+        questionIndex,
+        answers,
+      }));
+    } catch {
+      // The server record remains available if browser storage is disabled.
+    }
+  }, [answers, questionIndex, reference, stage]);
+
+  useEffect(() => {
+    const updateViewport = () => {
+      const viewport = window.visualViewport;
+      const height = viewport?.height || window.innerHeight;
+      const keyboard = Math.max(0, window.innerHeight - height - (viewport?.offsetTop || 0));
+      setViewportHeight(height);
+      document.documentElement.style.setProperty('--acq-keyboard-inset', `${keyboard}px`);
+    };
+    const centerFocusedField = (event: FocusEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+        window.setTimeout(() => target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80);
+      }
+    };
+    updateViewport();
+    window.addEventListener('resize', updateViewport);
+    window.visualViewport?.addEventListener('resize', updateViewport);
+    window.visualViewport?.addEventListener('scroll', updateViewport);
+    document.addEventListener('focusin', centerFocusedField);
+    return () => {
+      window.removeEventListener('resize', updateViewport);
+      window.visualViewport?.removeEventListener('resize', updateViewport);
+      window.visualViewport?.removeEventListener('scroll', updateViewport);
+      document.removeEventListener('focusin', centerFocusedField);
+      document.documentElement.style.removeProperty('--acq-keyboard-inset');
+    };
+  }, []);
+
+  const ensureRequestKey = () => {
+    if (keyRef.current) return keyRef.current;
+    keyRef.current = crypto.randomUUID();
+    try {
+      window.sessionStorage.setItem(REQUEST_KEY, keyRef.current);
+    } catch {
+      // The key stays in memory for the active page.
+    }
+    return keyRef.current;
+  };
+
+  const saveRequest = async (nextAnswers: AcquisitionAnswers, nextContact = contact): Promise<string | null> => {
+    setSaving(true);
+    setError('');
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const utm = {
+        source: params.get('utm_source')?.slice(0, 100) || undefined,
+        medium: params.get('utm_medium')?.slice(0, 100) || undefined,
+        campaign: params.get('utm_campaign')?.slice(0, 120) || undefined,
+        content: params.get('utm_content')?.slice(0, 120) || undefined,
+        term: params.get('utm_term')?.slice(0, 120) || undefined,
+      };
+      const response = await fetch('/api/acquisition/requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idempotencyKey: ensureRequestKey(),
+          mode: 'quick',
+          answers: activeAcquisitionAnswers(nextAnswers, 'quick'),
+          contact: {
+            name: nextContact.name.trim(),
+            phone: normalizeAcquisitionPhone(nextContact.phone) || nextContact.phone.trim(),
+            consent: nextContact.consent,
+          },
+          utm,
+          website: '',
+        }),
+      });
+      const result = await response.json() as { error?: string; reference?: string; requestId?: string };
+      if (!response.ok || !result.reference || !result.requestId) {
+        setError(result.error || 'Votre demande n’a pas pu être enregistrée. Réessayez.');
+        return null;
+      }
+      setReference(result.reference);
+      return result.requestId;
+    } catch {
+      setError('La connexion a été interrompue. Votre demande reste sur cette page ; réessayez.');
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitContact = async () => {
+    if (saving) return;
+    if (!contact.name.trim()) {
+      setError('Indiquez votre nom.');
+      return;
+    }
+    if (!normalizeAcquisitionPhone(contact.phone)) {
+      setError('Saisissez un numéro WhatsApp valide pour la RDC.');
+      return;
+    }
+    if (!contact.consent) {
+      setError('Votre accord est nécessaire pour être recontacté(e) au sujet de cette demande.');
+      return;
+    }
+    const alreadyHadRequest = Boolean(reference);
+    const requestId = await saveRequest(answers);
+    if (!requestId) return;
+    if (!alreadyHadRequest) {
+      trackPixelOnce(`acquisition-lead:${requestId}`, () => trackPixel('Lead', {
+        content_name: 'demande_conception',
+        currency: 'USD',
+      }));
+    }
+    setStage(resumeStage);
+    setError('');
+  };
+
+  const advance = (currentIndex: number) => {
+    const currentQuestion = questions[currentIndex];
+    const nextIndex = currentIndex + 1;
+    const nextQuestion = questions[nextIndex];
+    if (!nextQuestion || nextQuestion.step !== currentQuestion.step) {
+      trackPixelCustom(`Etape${currentQuestion.step}`);
+    }
+    if (!nextQuestion) {
+      setStage('confirmation');
+      setResumeStage('confirmation');
+    } else {
+      setQuestionIndex(nextIndex);
+    }
+  };
+
+  const chooseAnswer = async <K extends keyof AcquisitionAnswers>(
+    key: K,
+    value: NonNullable<AcquisitionAnswers[K]>,
+  ) => {
+    if (saving) return;
+    const currentQuestion = questions[questionIndex];
+    const nextAnswers: AcquisitionAnswers = {
+      ...answers,
+      [key]: value,
+      skippedSteps: answers.skippedSteps?.filter((item) => item !== currentQuestion.id),
+    };
+    if (currentQuestion.id === 'quantity') {
+      const band = quantityBands.find((item) => item.value === value);
+      if (band) {
+        nextAnswers.quantityMode = 'exact';
+        nextAnswers.quantityBand = band.value;
+        nextAnswers.quantity = band.max;
+      }
+    }
+    setAnswers(nextAnswers);
+    setAwarenessMessage(getSelectedRisk(currentQuestion.id, nextAnswers) || '');
+    if (await saveRequest(nextAnswers)) advance(questionIndex);
+  };
+
+  const skipQuestion = async () => {
+    if (saving) return;
+    const currentQuestion = questions[questionIndex];
+    const key = stepKey[currentQuestion.id];
+    const nextAnswers: AcquisitionAnswers = {
+      ...answers,
+      skippedSteps: [...new Set([...(answers.skippedSteps || []), currentQuestion.id])],
+    };
+    delete nextAnswers[key];
+    if (currentQuestion.id === 'quantity') {
+      delete nextAnswers.quantity;
+      delete nextAnswers.quantityMode;
+      delete nextAnswers.quantityBand;
+    }
+    setAnswers(nextAnswers);
+    setAwarenessMessage('');
+    if (await saveRequest(nextAnswers)) advance(questionIndex);
+  };
+
+  const skipToContact = async () => {
+    if (saving) return;
+    const currentQuestion = questions[questionIndex];
+    const nextAnswers: AcquisitionAnswers = {
+      ...answers,
+      skippedSteps: [...new Set([
+        ...(answers.skippedSteps || []),
+        ...questions.slice(questionIndex).map((question) => question.id),
+      ])],
+    };
+    questions.slice(questionIndex).forEach((question) => {
+      delete nextAnswers[stepKey[question.id]];
+      if (question.id === 'quantity') {
+        delete nextAnswers.quantity;
+        delete nextAnswers.quantityMode;
+        delete nextAnswers.quantityBand;
+      }
+    });
+    setAnswers(nextAnswers);
+    setAwarenessMessage('');
+    if (!await saveRequest(nextAnswers)) return;
+    trackPixelCustom(`Etape${currentQuestion.step}`, { skipped: true });
+    setStage('confirmation');
+    setResumeStage('confirmation');
+  };
+
+  const updateChecklist = async <K extends keyof AcquisitionAnswers>(
+    key: K,
+    value: NonNullable<AcquisitionAnswers[K]>,
+  ) => {
+    if (saving) return;
+    const nextAnswers = { ...answers, [key]: value };
+    setAnswers(nextAnswers);
+    await saveRequest(nextAnswers);
+  };
+
+  const finish = () => {
+    if (saving || error) return;
+    trackPixel('CompleteRegistration', { content_name: 'acquisition_demande' });
+    setStage('complete');
+    try {
+      window.sessionStorage.removeItem(FLOW_STATE_KEY);
+      window.sessionStorage.removeItem(REQUEST_KEY);
+    } catch {
+      // Completion does not depend on browser storage.
+    }
+  };
+
+  const whatsappText = `Bonjour, je souhaite parler de ma demande Eventia ${reference}${estimate?.totalMaxCents != null ? ` (estimation : ${formatAcquisitionUsd(estimate.totalMaxCents)})` : ''}.`;
+  const whatsappUrl = `${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(whatsappText)}`;
+  const currentQuestion = questions[questionIndex];
+  const displayPrice = estimate?.totalMaxCents != null
+    ? formatAcquisitionUsd(estimate.totalMaxCents)
+    : 'À préciser avec notre équipe';
+
+  const renderQuestion = (): ReactNode => {
+    if (currentQuestion.id === 'quantity') {
+      return (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {quantityBands.map((band) => (
+            <Choice
+              key={band.value}
+              label={band.label}
+              selected={answers.quantityBand === band.value}
+              disabled={saving}
+              onClick={() => void chooseAnswer('quantityBand', band.value)}
+            />
+          ))}
+        </div>
+      );
+    }
+
+    const choices = (() => {
+      switch (currentQuestion.id) {
+        case 'timing':
+          return <OptionChoices options={timingOptions} selected={answers.eventTiming} onSelect={(value) => void chooseAnswer('eventTiming', value)} saving={saving} />;
+        case 'organizer':
+          return <OptionChoices options={organizerOptions} selected={answers.organizer} onSelect={(value) => void chooseAnswer('organizer', value)} saving={saving} />;
+        case 'invitationMethod':
+          return <OptionChoices options={invitationOptions} selected={answers.invitationMethod} onSelect={(value) => void chooseAnswer('invitationMethod', value)} saving={saving} />;
+        case 'rsvpMethod':
+          return <OptionChoices options={rsvpOptions} selected={answers.rsvpMethod} onSelect={(value) => void chooseAnswer('rsvpMethod', value)} saving={saving} />;
+        case 'outOfTownGuests':
+          return <OptionChoices options={outOfTownOptions} selected={answers.outOfTownGuests} onSelect={(value) => void chooseAnswer('outOfTownGuests', value)} saving={saving} />;
+        case 'biggestConcern':
+          return <OptionChoices options={concernOptions} selected={answers.biggestConcern} onSelect={(value) => void chooseAnswer('biggestConcern', value)} saving={saving} />;
+      }
+    })();
+
+    return (
+      <div className="grid gap-2 sm:grid-cols-2">
+        {choices}
+      </div>
+    );
+  };
+
+  const heightStyle = viewportHeight ? `${viewportHeight}px` : '100dvh';
+
+  return (
+    <div
+      className="relative flex flex-col overflow-hidden bg-gray-950 text-gray-100"
+      style={{ height: `calc(${heightStyle} - 56px)` }}
+    >
+      <main className="h-full overflow-y-auto overscroll-contain px-5 pb-36 pt-6 sm:px-8 sm:pt-10">
+        <div className="mx-auto w-full max-w-xl">
+          <div className="mb-6 flex items-center justify-between border-b border-violet-900/70 pb-4">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-violet-300">Demande de conception</p>
+              <p className="mt-1 text-xs text-gray-400">Eventia · invitations numériques</p>
+            </div>
+            {reference && <span className="rounded-full bg-violet-950 px-3 py-1 text-xs font-semibold text-violet-200">{reference}</span>}
+          </div>
+
+          {stage === 'contact' && (
+            <section>
+              <h1 className="text-3xl font-extrabold leading-tight">Commençons par faire connaissance.</h1>
+              <p className="mt-3 text-sm leading-relaxed text-gray-300">Nous enregistrons votre demande maintenant. Vous pourrez ensuite évaluer votre organisation, étape par étape.</p>
+              <label className="mt-7 block text-sm font-semibold">
+                Votre nom
+                <input
+                  autoComplete="name"
+                  value={contact.name}
+                  onChange={(event) => setContact((value) => ({ ...value, name: event.target.value }))}
+                  placeholder="Nom et prénom"
+                  maxLength={100}
+                  className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
+                />
+              </label>
+              <label className="mt-5 block text-sm font-semibold">
+                Votre numéro WhatsApp
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  value={contact.phone}
+                  onChange={(event) => setContact((value) => ({ ...value, phone: filterPhoneInput(event.target.value) }))}
+                  placeholder="Votre numéro de téléphone"
+                  maxLength={16}
+                  className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
+                />
+              </label>
+              <label className="mt-5 flex min-h-8 items-center gap-2 whitespace-nowrap text-[11px] text-gray-300">
+                <input
+                  type="checkbox"
+                  checked={contact.consent}
+                  onChange={(event) => setContact((value) => ({ ...value, consent: event.target.checked }))}
+                  className="h-4 w-4 shrink-0 accent-violet-500"
+                />
+                J’accepte qu’Eventia me contacte pour ma demande.
+              </label>
+              {error && <ErrorMessage>{error}</ErrorMessage>}
+              <p className="mt-5 text-xs leading-relaxed text-gray-500">La mesure Meta évalue les campagnes ; vos coordonnées et réponses ne sont pas envoyées dans ses événements.</p>
+            </section>
+          )}
+
+          {stage === 'questions' && (
+            <section>
+              <button type="button" onClick={() => setQuestionIndex(Math.max(0, questionIndex - 1))} disabled={questionIndex === 0 || saving} className="mb-5 inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-violet-300 disabled:invisible">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Retour
+              </button>
+              <div className="mb-7">
+                <div className="mb-2 flex justify-between text-xs text-gray-400">
+                  <span>Évaluons votre organisation</span>
+                  <span>Étape {progress} sur 6</span>
+                </div>
+                <div className="h-1 overflow-hidden rounded-full bg-gray-800" role="progressbar" aria-valuenow={progress} aria-valuemin={1} aria-valuemax={6}>
+                  <div className="h-full rounded-full bg-violet-500 transition-[width]" style={{ width: `${progress / 6 * 100}%` }} />
+                </div>
+              </div>
+              <h1 className="text-2xl font-extrabold leading-tight sm:text-3xl">{currentQuestion.title}</h1>
+              <p className="mt-2 text-sm leading-relaxed text-gray-400">{currentQuestion.description}</p>
+              {awarenessMessage && <p role="status" className="mt-4 rounded-xl border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">{awarenessMessage}</p>}
+              <div className="mt-6">{renderQuestion()}</div>
+              {error && <ErrorMessage>{error}</ErrorMessage>}
+              {saving && <p className="mt-4 flex items-center gap-2 text-xs text-violet-200"><LoaderCircle className="h-4 w-4 animate-spin" /> Enregistrement de votre réponse…</p>}
+            </section>
+          )}
+
+          {stage === 'confirmation' && (
+            <section className="pt-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-violet-500/15 text-violet-300"><Check className="h-6 w-6" /></div>
+              <p className="mt-5 text-xs font-bold uppercase tracking-[0.16em] text-violet-300">Demande enregistrée</p>
+              <h1 className="mt-2 text-3xl font-extrabold">Votre référence : {reference}</h1>
+              {awarenessMessage && <p role="status" className="mt-4 rounded-xl border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">{awarenessMessage}</p>}
+              <div className="mt-6 rounded-2xl border border-violet-800 bg-violet-950/60 p-5">
+                <p className="text-sm text-violet-200">Estimation indicative</p>
+                <p className="mt-2 text-3xl font-extrabold text-white">{displayPrice}</p>
+                <p className="mt-2 text-xs leading-relaxed text-violet-200">Calculée à {PRICE_PER_GUEST_USD.toFixed(2)} $ par invitation, sur la valeur haute de la tranche sélectionnée.</p>
+                {answers.quantityBand === 'over_300' && <p className="mt-2 text-xs text-violet-200">Pour « Plus de 300 », l’estimation est calculée sur une base de 350 invitations.</p>}
+              </div>
+              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-5 flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-[#25D366] px-5 py-4 text-center text-base font-extrabold text-gray-950 transition hover:bg-[#1fc45d]">
+                <WhatsAppGlyph className="h-6 w-6" /> Continuer sur WhatsApp
+              </a>
+              <p className="mt-3 text-center text-xs text-gray-400">Le message inclut votre référence {reference}.</p>
+              {error && <ErrorMessage>{error}</ErrorMessage>}
+            </section>
+          )}
+
+          {stage === 'checklist' && (
+            <section>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-violet-300">Vos préparatifs</p>
+              <h1 className="mt-2 text-3xl font-extrabold">Checklist d’organisation</h1>
+              <div className="mt-5 flex items-center justify-between rounded-2xl border border-violet-800 bg-violet-950/50 p-4">
+                <div>
+                  <p className="text-sm font-semibold">Votre préparation</p>
+                  <p className="mt-1 text-xs text-violet-200">En cours = un demi-point · pas encore = zéro</p>
+                </div>
+                <span className="text-2xl font-extrabold text-violet-200">{checklistProgress} %</span>
+              </div>
+              <div className="mt-5 space-y-3">
+                {checklistQuestions.map((question) => (
+                  <fieldset key={question.key} className="rounded-xl border border-gray-800 bg-gray-900/70 p-4">
+                    <legend className="px-1 text-sm font-semibold">{question.title}</legend>
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      {question.options.map((option) => (
+                        <Choice
+                          key={option.value}
+                          label={option.label}
+                          selected={answers[question.key] === option.value}
+                          onClick={() => void updateChecklist(question.key, option.value)}
+                          compact
+                          disabled={saving}
+                        />
+                      ))}
+                    </div>
+                  </fieldset>
+                ))}
+              </div>
+              <div className="mt-6 rounded-2xl border border-amber-300/25 bg-amber-400/10 p-4">
+                <h2 className="font-bold text-amber-100">Vos 3 priorités</h2>
+                {priorities.length ? (
+                  <ol className="mt-3 list-inside list-decimal space-y-2 text-sm text-amber-50">
+                    {priorities.map((priority) => <li key={priority}>{priority}</li>)}
+                  </ol>
+                ) : (
+                  <p className="mt-2 text-sm text-amber-50">Aucune réponse « Pas encore » ou « Aucun » pour le moment.</p>
+                )}
+              </div>
+              {error && <ErrorMessage>{error}</ErrorMessage>}
+            </section>
+          )}
+
+          {stage === 'complete' && (
+            <section className="pt-12 text-center">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-violet-500/15 text-violet-300"><Check className="h-8 w-8" /></div>
+              <h1 className="mt-5 text-3xl font-extrabold">Votre évaluation est terminée.</h1>
+              <p className="mt-3 text-sm text-gray-300">Votre demande {reference} est enregistrée. Notre équipe pourra vous recontacter sur WhatsApp.</p>
+              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-6 flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-[#25D366] px-5 py-4 font-extrabold text-gray-950">
+                <WhatsAppGlyph className="h-6 w-6" /> Écrire à Eventia sur WhatsApp
+              </a>
+            </section>
+          )}
+        </div>
+      </main>
+
+      {stage !== 'complete' && (
+        <footer
+          className="fixed inset-x-0 z-20 border-t border-violet-900/70 bg-gray-950/95 px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur"
+          style={{ bottom: 'var(--acq-keyboard-inset, 0px)' }}
+        >
+          <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
+            {stage === 'contact' && (
+              <button type="button" onClick={() => void submitContact()} disabled={saving} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-60">
+                {saving ? <><LoaderCircle className="h-4 w-4 animate-spin" /> Enregistrement…</> : <>Enregistrer et continuer <ArrowRight className="h-4 w-4" /></>}
+              </button>
+            )}
+            {stage === 'questions' && (
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => void skipQuestion()} disabled={saving} className="min-h-12 rounded-xl border border-gray-700 px-3 text-sm font-semibold text-gray-200 disabled:opacity-50">Passer</button>
+                <button type="button" onClick={() => void skipToContact()} disabled={saving} className="min-h-12 rounded-xl bg-violet-700 px-3 text-sm font-bold text-white disabled:opacity-50">Passer au contact</button>
+              </div>
+            )}
+            {stage === 'confirmation' && (
+              <button type="button" onClick={() => { setStage('checklist'); setResumeStage('checklist'); }} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white">
+                Continuer vers la checklist <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+            {stage === 'checklist' && (
+              <button type="button" onClick={finish} disabled={saving || Boolean(error)} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">
+                Terminer mon évaluation <Check className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </footer>
+      )}
+    </div>
+  );
+}
+
+function OptionChoices<T extends string | boolean>({ options, selected, onSelect, saving }: {
+  options: readonly Option<T>[];
+  selected: T | undefined;
+  onSelect: (value: T) => void;
+  saving: boolean;
+}) {
+  return (
+    <>
+      {options.map((option) => (
+        <Choice
+          key={String(option.value)}
+          label={option.label}
+          selected={selected === option.value}
+          onClick={() => onSelect(option.value)}
+          disabled={saving}
+        />
+      ))}
+    </>
+  );
+}
+
+function Choice({ label, selected, onClick, compact = false, disabled = false }: {
+  label: string;
+  selected: boolean;
+  onClick: () => void;
+  compact?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={selected}
+      className={`flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border px-3 text-left text-sm font-semibold transition-colors disabled:opacity-50 ${
+        compact ? 'min-h-10 px-2 text-xs' : ''
+      } ${selected ? 'border-violet-400 bg-violet-950 text-violet-100' : 'border-gray-700 bg-gray-900 text-gray-100 hover:border-violet-600'}`}
+    >
+      <span>{label}</span>
+      {selected && <Check className="h-4 w-4 shrink-0 text-violet-300" aria-hidden="true" />}
+    </button>
+  );
+}
+
+function ErrorMessage({ children }: { children: ReactNode }) {
+  return <p role="alert" className="mt-4 rounded-xl border border-rose-400/30 bg-rose-950/60 p-3 text-sm text-rose-100">{children}</p>;
+}

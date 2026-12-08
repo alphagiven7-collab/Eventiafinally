@@ -19,27 +19,14 @@ export default function MetaPixel() {
 
   useEffect(() => {
     let active = true;
-    const allowedOnRequestPage = () => {
-      if (pathname !== '/demande') return true;
-      try {
-        return window.localStorage.getItem('eventia-marketing-consent') === 'granted';
-      } catch {
-        return false;
-      }
-    };
-
     const initialize = () => {
-      if (!active || !PIXEL_ID || !allowedOnRequestPage()) return;
+      if (!active || !PIXEL_ID) return;
       initializePixel();
       trackPixel('PageView');
     };
-
-    const onConsentChange = () => initialize();
-    window.addEventListener('eventia-marketing-consent', onConsentChange);
     initialize();
     return () => {
       active = false;
-      window.removeEventListener('eventia-marketing-consent', onConsentChange);
     };
   }, [pathname]);
 

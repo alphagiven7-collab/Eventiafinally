@@ -43,13 +43,6 @@ function send(kind: 'track' | 'trackCustom', name: string, params?: Record<strin
   if (!PIXEL_ID || typeof window === 'undefined' || typeof window.fbq !== 'function') return;
   // Les pages d'administration ne comptent jamais dans les statistiques publicitaires.
   if (window.location.pathname.startsWith('/admin')) return;
-  if (window.location.pathname === '/demande') {
-    try {
-      if (window.localStorage.getItem('eventia-marketing-consent') !== 'granted') return;
-    } catch {
-      return;
-    }
-  }
   try {
     window.fbq(kind, name, params);
   } catch {
@@ -75,6 +68,7 @@ export function trackPixelOnce(key: string, send_: () => void) {
     if (window.localStorage.getItem(storageKey)) return;
     window.localStorage.setItem(storageKey, '1');
   } catch {
+    send_();
     return;
   }
   send_();

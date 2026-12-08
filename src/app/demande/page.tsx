@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ThemeToggle } from '@/providers/theme-toggle';
-import AcquisitionWizard from '@/components/acquisition/AcquisitionWizard';
+import AcquisitionFlow from '@/components/acquisition/AcquisitionFlow';
 
 export const metadata: Metadata = {
   title: 'Préparer une demande de conception',
@@ -22,7 +22,7 @@ export default function DemandePage() {
           </div>
         </div>
       </header>
-      <AcquisitionWizard />
+      <AcquisitionFlow />
     </div>
   );
 }

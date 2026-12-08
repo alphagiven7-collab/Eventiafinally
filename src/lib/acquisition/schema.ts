@@ -38,6 +38,13 @@ export const acquisitionAnswersSchema = z.object({
   providerStatus: z.enum(['all_reserved', 'some_reserved', 'not_reserved']).optional(),
   guestListStatus: z.enum(['ready', 'in_progress', 'not_started']).optional(),
   seatingStatus: z.enum(['assigned', 'in_progress', 'not_started']).optional(),
+  eventTiming: z.enum(['under_month', 'one_to_three_months', 'three_to_six_months', 'over_six_months']).optional(),
+  quantityBand: z.enum(['under_50', '50_100', '100_150', '150_200', '200_250', '250_300', 'over_300']).optional(),
+  organizer: z.enum(['self', 'family', 'planner']).optional(),
+  invitationMethod: z.enum(['paper', 'whatsapp', 'not_yet']).optional(),
+  rsvpMethod: z.enum(['notebook', 'calls', 'no_follow_up']).optional(),
+  outOfTownGuests: z.boolean().optional(),
+  biggestConcern: z.enum(['guest_list', 'confirmations', 'seating', 'budget']).optional(),
   quantityMode: z.enum(['exact', 'people', 'range', 'unknown']).optional(),
   quantity: invitationCount.optional(),
   people: invitationCount.optional(),
@@ -102,18 +109,26 @@ const QUICK_ANSWER_KEYS = [
   'eventType', 'dateMode', 'eventDate', 'eventPeriod', 'city', 'cityUnknown', 'quantityMode', 'quantity',
   'people', 'couples', 'couplesUnknown', 'quantityMin', 'quantityMax', 'startTiming',
   'preferredContactDate', 'preferredContactTime',
+  'eventTiming', 'quantityBand', 'organizer', 'invitationMethod', 'rsvpMethod', 'outOfTownGuests',
+  'biggestConcern', 'budgetStatus', 'venueStatus', 'providerStatus', 'guestListStatus', 'seatingStatus',
 ] as const;
 
 const STEP_ANSWER_KEYS: Record<string, readonly (keyof AcquisitionAnswers)[]> = {
   event: ['eventType'],
   date: ['dateMode', 'eventDate', 'eventPeriod'],
   city: ['city', 'cityUnknown'],
-  quantity: ['quantityMode', 'quantity', 'people', 'couples', 'couplesUnknown', 'quantityMin', 'quantityMax'],
+  quantity: ['quantityMode', 'quantity', 'quantityBand', 'people', 'couples', 'couplesUnknown', 'quantityMin', 'quantityMax'],
   start: ['startTiming'],
   ceremonies: ['ceremonies'],
   venues: ['venues'],
   preparations: ['budgetStatus', 'venueStatus', 'venueAddress', 'providerStatus'],
   guestPreparation: ['guestListStatus', 'seatingStatus'],
+  timing: ['eventTiming'],
+  organizer: ['organizer'],
+  invitationMethod: ['invitationMethod'],
+  rsvpMethod: ['rsvpMethod'],
+  outOfTownGuests: ['outOfTownGuests'],
+  biggestConcern: ['biggestConcern'],
   specific: ['age', 'eventTheme', 'organization', 'speakers'],
   style: ['model', 'colors', 'displayNames', 'invitationText'],
   eventDetails: ['program', 'dressCode', 'drinks', 'music'],
@@ -233,6 +248,9 @@ export function quantityInputFromAnswers(answers: AcquisitionAnswers) {
 const LOCAL_DRAFT_KEYS = [
   'eventType', 'dateMode', 'eventDate', 'quantityMode', 'quantity', 'people',
   'couples', 'couplesUnknown', 'quantityMin', 'quantityMax', 'skippedSteps',
+  'eventTiming', 'quantityBand', 'organizer', 'invitationMethod', 'rsvpMethod',
+  'outOfTownGuests', 'biggestConcern', 'budgetStatus', 'venueStatus', 'providerStatus',
+  'guestListStatus', 'seatingStatus',
 ] as const;
 
 export function answersForLocalDraft(answers: AcquisitionAnswers): Partial<AcquisitionAnswers> {

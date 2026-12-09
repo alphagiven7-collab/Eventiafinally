@@ -9,10 +9,10 @@ import {
   LayoutGrid,
   LoaderCircle,
   MapPin,
-  Sparkles,
   UsersRound,
   Wallet,
 } from 'lucide-react';
+import { StoryArt } from '@/components/brand/StoryArt';
 import { WhatsAppGlyph } from '@/components/landing/WhatsAppFloat';
 import { TEAM_WHATSAPP_URL } from '@/constants/contact';
 import { PRICE_PER_GUEST_USD } from '@/constants/pricing';
@@ -30,20 +30,26 @@ import { trackPixel, trackPixelCustom, trackPixelOnce } from '@/lib/analytics/pi
 type ContactDetails = { name: string; phone: string; consent: boolean };
 type Stage = 'contact' | 'questions' | 'confirmation' | 'checklist' | 'complete';
 type QuestionId = 'timing' | 'quantity' | 'organizer' | 'invitationMethod' | 'rsvpMethod' | 'outOfTownGuests' | 'biggestConcern';
-type Question = { id: QuestionId; step: number; title: string; description: string };
+type Question = {
+  id: QuestionId;
+  step: number;
+  title: string;
+  description: string;
+  art: 'calendar' | 'guests' | 'wedding' | 'share' | 'customize';
+};
 type Option<T extends string | boolean> = { value: T; label: string; risk?: string };
 
 const REQUEST_KEY = 'eventia-acquisition-request-key-v2';
 const FLOW_STATE_KEY = 'eventia-acquisition-flow-v2';
 
 const questions: Question[] = [
-  { id: 'timing', step: 1, title: 'Dans combien de temps a lieu l’événement ?', description: 'Un délai court laisse moins de temps pour coordonner les détails.' },
-  { id: 'quantity', step: 2, title: 'Combien d’invitations prévoyez-vous ?', description: 'Choisissez la tranche qui se rapproche le plus de votre liste.' },
-  { id: 'organizer', step: 3, title: 'Qui gère l’organisation ?', description: 'Une personne référente facilite les décisions et le suivi.' },
-  { id: 'invitationMethod', step: 4, title: 'Comment envoyez-vous les invitations aujourd’hui ?', description: 'Le mode d’envoi influence la facilité du suivi.' },
-  { id: 'rsvpMethod', step: 5, title: 'Comment suivez-vous les confirmations de présence ?', description: 'Un suivi clair évite les oublis et les relances de dernière minute.' },
-  { id: 'outOfTownGuests', step: 6, title: 'Des invités vivent-ils hors de la ville ou à l’étranger ?', description: 'Ils ont souvent besoin des informations pratiques plus tôt.' },
-  { id: 'biggestConcern', step: 6, title: 'Quel est votre plus grand souci ?', description: 'Cela nous aide à identifier le point qui mérite le plus d’attention.' },
+  { id: 'timing', step: 1, title: 'Dans combien de temps a lieu l’événement ?', description: 'Un délai court laisse moins de temps pour coordonner les détails.', art: 'calendar' },
+  { id: 'quantity', step: 2, title: 'Combien d’invitations prévoyez-vous ?', description: 'Choisissez la tranche qui se rapproche le plus de votre liste.', art: 'guests' },
+  { id: 'organizer', step: 3, title: 'Qui gère l’organisation ?', description: 'Une personne référente facilite les décisions et le suivi.', art: 'wedding' },
+  { id: 'invitationMethod', step: 4, title: 'Comment envoyez-vous les invitations aujourd’hui ?', description: 'Le mode d’envoi influence la facilité du suivi.', art: 'share' },
+  { id: 'rsvpMethod', step: 5, title: 'Comment suivez-vous les confirmations de présence ?', description: 'Un suivi clair évite les oublis et les relances de dernière minute.', art: 'customize' },
+  { id: 'outOfTownGuests', step: 6, title: 'Des invités vivent-ils hors de la ville ou à l’étranger ?', description: 'Ils ont souvent besoin des informations pratiques plus tôt.', art: 'guests' },
+  { id: 'biggestConcern', step: 6, title: 'Quel est votre plus grand souci ?', description: 'Cela nous aide à identifier le point qui mérite le plus d’attention.', art: 'customize' },
 ];
 
 const quantityBands = [
@@ -523,6 +529,10 @@ export default function AcquisitionFlow() {
 
           {stage === 'contact' && (
             <section>
+              <div className="mb-5 flex items-center justify-between overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
+                <p className="max-w-[190px] text-sm font-semibold leading-relaxed text-violet-100">On vous accompagne, un pas à la fois.</p>
+                <StoryArt name="welcome" alt="" className="h-20 w-24 object-contain" />
+              </div>
               <h1 className="text-3xl font-extrabold leading-tight">Commençons par faire connaissance.</h1>
               <p className="mt-3 text-sm leading-relaxed text-gray-300">Nous enregistrons votre demande maintenant. Vous pourrez ensuite évaluer votre organisation, étape par étape.</p>
               <label className="mt-7 block text-sm font-semibold">
@@ -579,7 +589,11 @@ export default function AcquisitionFlow() {
               </div>
               <h1 className="text-2xl font-extrabold leading-tight sm:text-3xl">{currentQuestion.title}</h1>
               <p className="mt-2 text-sm leading-relaxed text-gray-400">{currentQuestion.description}</p>
-              {awarenessMessage && <p role="status" className="mt-4 rounded-xl border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">{awarenessMessage}</p>}
+              <div className="mt-4 flex min-h-20 items-center justify-between overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/60 to-gray-900/80 pl-4">
+                <p className="text-xs font-semibold text-violet-100/80">On avance à votre rythme.</p>
+                <StoryArt name={currentQuestion.art} alt="" className="h-20 w-24 shrink-0 object-contain" />
+              </div>
+              {awarenessMessage && <AdvisorMessage>{awarenessMessage}</AdvisorMessage>}
               <div className="mt-6">{renderQuestion()}</div>
               {error && <ErrorMessage>{error}</ErrorMessage>}
               {saving && <p className="mt-4 flex items-center gap-2 text-xs text-violet-200"><LoaderCircle className="h-4 w-4 animate-spin" /> Enregistrement de votre réponse…</p>}
@@ -588,10 +602,14 @@ export default function AcquisitionFlow() {
 
           {stage === 'confirmation' && (
             <section className="pt-4">
+              <div className="mb-5 flex items-center justify-between overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
+                <p className="max-w-[190px] text-sm font-semibold leading-relaxed text-violet-100">Votre projet prend forme. Gardez cette référence à portée de main.</p>
+                <StoryArt name="envelope" alt="" className="h-20 w-24 object-contain" />
+              </div>
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-violet-500/15 text-violet-300"><Check className="h-6 w-6" /></div>
               <p className="mt-5 text-xs font-bold uppercase tracking-[0.16em] text-violet-300">Demande enregistrée</p>
               <h1 className="mt-2 text-3xl font-extrabold">Votre référence : {reference}</h1>
-              {awarenessMessage && <p role="status" className="mt-4 rounded-xl border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">{awarenessMessage}</p>}
+              {awarenessMessage && <AdvisorMessage>{awarenessMessage}</AdvisorMessage>}
               <div className="mt-6 rounded-2xl border border-violet-800 bg-violet-950/60 p-5">
                 <p className="text-sm text-violet-200">Estimation indicative</p>
                 <p className="mt-2 text-3xl font-extrabold text-white">{displayPrice}</p>
@@ -616,6 +634,9 @@ export default function AcquisitionFlow() {
                     <h1 className="mt-2 text-2xl font-extrabold leading-tight sm:text-3xl">Votre checklist, simplement.</h1>
                     <p className="mt-2 max-w-xs text-sm leading-relaxed text-violet-100/80">Cinq repères pour voir ce qui est prêt et ce qui mérite votre attention.</p>
                   </div>
+                  <StoryArt name="customize" alt="" className="h-24 w-24 shrink-0 object-contain sm:h-28 sm:w-28" />
+                </div>
+                <div className="relative mt-5 flex items-center gap-4">
                   <div
                     className="grid h-[76px] w-[76px] shrink-0 place-items-center rounded-full p-1 shadow-lg shadow-violet-950/50"
                     style={{ background: `conic-gradient(#c4b5fd 0 ${checklistProgress}%, rgba(196, 181, 253, 0.18) ${checklistProgress}% 100%)` }}
@@ -627,14 +648,14 @@ export default function AcquisitionFlow() {
                       <span className="mt-1 text-[9px] font-semibold uppercase tracking-wider text-violet-300">prêt</span>
                     </div>
                   </div>
-                </div>
-                <div className="relative mt-5">
-                  <div className="h-2 overflow-hidden rounded-full bg-violet-100/10">
-                    <div className="h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-300 transition-[width]" style={{ width: `${checklistProgress}%` }} />
-                  </div>
-                  <div className="mt-2 flex items-center justify-between text-[11px] text-violet-200/80">
-                    <span>{checklistAnsweredCount} sur {checklistQuestions.length} repères renseignés</span>
-                    <span>En cours = ½ point</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="h-2 overflow-hidden rounded-full bg-violet-100/10">
+                      <div className="h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-300 transition-[width]" style={{ width: `${checklistProgress}%` }} />
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-violet-200/80">
+                      <span>{checklistAnsweredCount} sur {checklistQuestions.length} repères renseignés</span>
+                      <span>En cours = ½ point</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -673,11 +694,9 @@ export default function AcquisitionFlow() {
               </div>
               <div className="mt-6 overflow-hidden rounded-3xl border border-violet-400/20 bg-gradient-to-br from-violet-950/80 to-gray-900 p-5 sm:p-6">
                 <div className="flex items-start gap-3">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-400/15 text-violet-200">
-                    <Sparkles className="h-5 w-5" aria-hidden="true" />
-                  </span>
+                  <AdvisorAvatar size="large" />
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-violet-300">À garder en tête</p>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-violet-300">Conseil Eventia</p>
                     <h2 className="mt-1 text-lg font-extrabold text-white">Vos 3 priorités</h2>
                     <p className="mt-1 text-xs leading-relaxed text-violet-100/70">Elles se basent sur vos réponses « Pas encore » et « Aucun ».</p>
                   </div>
@@ -709,6 +728,7 @@ export default function AcquisitionFlow() {
 
           {stage === 'complete' && (
             <section className="pt-12 text-center">
+              <StoryArt name="photos" alt="" className="mx-auto mb-4 h-32 w-40 object-contain" />
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-violet-500/15 text-violet-300"><Check className="h-8 w-8" /></div>
               <h1 className="mt-5 text-3xl font-extrabold">Votre évaluation est terminée.</h1>
               <p className="mt-3 text-sm text-gray-300">Votre demande {reference} est enregistrée. Notre équipe pourra vous recontacter sur WhatsApp.</p>
@@ -824,6 +844,35 @@ function Choice({ label, selected, onClick, compact = false, disabled = false }:
       <span>{label}</span>
       {selected && <Check className="h-4 w-4 shrink-0 text-violet-300" aria-hidden="true" />}
     </button>
+  );
+}
+
+function AdvisorAvatar({ size = 'small' }: { size?: 'small' | 'large' }) {
+  const dimensions = size === 'large' ? 'h-12 w-12' : 'h-10 w-10';
+
+  return (
+    <span
+      role="img"
+      aria-label="Conseiller Eventia"
+      className={`${dimensions} shrink-0 rounded-full border-2 border-violet-300/70 bg-violet-950 shadow-md shadow-violet-950/40`}
+      style={{
+        backgroundImage: 'url(/storyset/welcome.png)',
+        backgroundPosition: '45% 21%',
+        backgroundSize: '500%',
+      }}
+    />
+  );
+}
+
+function AdvisorMessage({ children }: { children: ReactNode }) {
+  return (
+    <div role="status" className="mt-4 flex items-center gap-3">
+      <AdvisorAvatar />
+      <div className="relative min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-amber-300/25 bg-amber-400/10 px-4 py-3 text-sm leading-relaxed text-amber-100">
+        <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-amber-200/75">Conseil Eventia</p>
+        {children}
+      </div>
+    </div>
   );
 }
 

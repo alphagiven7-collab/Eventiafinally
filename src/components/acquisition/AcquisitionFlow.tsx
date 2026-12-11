@@ -567,7 +567,11 @@ export default function AcquisitionFlow() {
 
           {stage === 'contact' && (
             <form id="acquisition-contact" onSubmit={(event) => { event.preventDefault(); void submitContact(); }} aria-describedby="contact-purpose">
-              <h1 className="text-2xl font-extrabold leading-tight">Votre demande</h1>
+              <h1 className="sr-only">Votre demande</h1>
+              <div className="flex items-center justify-between overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
+                <p className="max-w-[190px] text-sm font-semibold leading-relaxed text-violet-100">On vous accompagne, un pas à la fois.</p>
+                <StoryArt name="welcome" alt="" className="h-16 w-20 shrink-0 object-contain" />
+              </div>
               {reference && <p className="mt-3 text-sm text-violet-200">Votre évaluation a été retrouvée. Ressaisissez vos coordonnées pour la reprendre.</p>}
               <label className="mt-5 block text-sm font-semibold">
                 Votre nom

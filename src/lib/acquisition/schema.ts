@@ -38,6 +38,7 @@ export const acquisitionAnswersSchema = z.object({
   providerStatus: z.enum(['all_reserved', 'some_reserved', 'not_reserved']).optional(),
   guestListStatus: z.enum(['ready', 'in_progress', 'not_started']).optional(),
   seatingStatus: z.enum(['assigned', 'in_progress', 'not_started']).optional(),
+  planningInterest: z.boolean().optional(),
   eventTiming: z.enum(['under_month', 'one_to_three_months', 'three_to_six_months', 'over_six_months']).optional(),
   quantityBand: z.enum(['under_50', '50_100', '100_150', '150_200', '200_250', '250_300', 'over_300']).optional(),
   organizer: z.enum(['self', 'family', 'planner']).optional(),
@@ -111,6 +112,7 @@ const QUICK_ANSWER_KEYS = [
   'preferredContactDate', 'preferredContactTime',
   'eventTiming', 'quantityBand', 'organizer', 'invitationMethod', 'rsvpMethod', 'outOfTownGuests',
   'biggestConcern', 'budgetStatus', 'venueStatus', 'providerStatus', 'guestListStatus', 'seatingStatus',
+  'planningInterest',
 ] as const;
 
 const STEP_ANSWER_KEYS: Record<string, readonly (keyof AcquisitionAnswers)[]> = {
@@ -123,6 +125,7 @@ const STEP_ANSWER_KEYS: Record<string, readonly (keyof AcquisitionAnswers)[]> = 
   venues: ['venues'],
   preparations: ['budgetStatus', 'venueStatus', 'venueAddress', 'providerStatus'],
   guestPreparation: ['guestListStatus', 'seatingStatus'],
+  planning: ['planningInterest'],
   timing: ['eventTiming'],
   organizer: ['organizer'],
   invitationMethod: ['invitationMethod'],
@@ -251,6 +254,7 @@ const LOCAL_DRAFT_KEYS = [
   'eventTiming', 'quantityBand', 'organizer', 'invitationMethod', 'rsvpMethod',
   'outOfTownGuests', 'biggestConcern', 'budgetStatus', 'venueStatus', 'providerStatus',
   'guestListStatus', 'seatingStatus',
+  'planningInterest',
 ] as const;
 
 export function answersForLocalDraft(answers: AcquisitionAnswers): Partial<AcquisitionAnswers> {

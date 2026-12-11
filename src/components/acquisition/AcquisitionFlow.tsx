@@ -13,6 +13,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { StoryArt } from '@/components/brand/StoryArt';
+import PlanningOverview from '@/components/acquisition/PlanningOverview';
 import { WhatsAppGlyph } from '@/components/landing/WhatsAppFloat';
 import { TEAM_WHATSAPP_URL } from '@/constants/contact';
 import { PRICE_PER_GUEST_USD } from '@/constants/pricing';
@@ -23,7 +24,7 @@ import {
 } from '@/lib/acquisition/schema';
 import { calculateAcquisitionEstimate, formatAcquisitionUsd } from '@/lib/acquisition/pricing';
 import { normalizeAcquisitionPhone } from '@/lib/acquisition/phone';
-import { preparationPriorities, scorePreparation } from '@/lib/acquisition/readiness';
+import { scorePreparation } from '@/lib/acquisition/readiness';
 import { acquisitionDraft, restoreAcquisitionDraft, type AcquisitionResumeStage } from '@/lib/acquisition/draft';
 import { trackPixel, trackPixelCustom, trackPixelOnce } from '@/lib/analytics/pixel';
 
@@ -189,6 +190,7 @@ export default function AcquisitionFlow() {
   const [reference, setReference] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [planningError, setPlanningError] = useState('');
   const [awarenessMessage, setAwarenessMessage] = useState('');
   const keyRef = useRef('');
   const savingRef = useRef(false);
@@ -197,7 +199,6 @@ export default function AcquisitionFlow() {
 
   const estimate = useMemo(() => calculateAcquisitionEstimate(quantityInputFromAnswers(answers)), [answers]);
   const progress = questions[questionIndex]?.step || 1;
-  const priorities = preparationPriorities(answers);
   const checklistProgress = scorePreparation(answers);
   const checklistAnsweredCount = checklistQuestions.filter((question) => answers[question.key] !== undefined).length;
 
@@ -284,15 +285,19 @@ export default function AcquisitionFlow() {
     return keyRef.current;
   };
 
-  const saveRequest = async (nextAnswers: AcquisitionAnswers, nextContact = contact): Promise<string | null> => {
+  const saveRequest = async (
+    nextAnswers: AcquisitionAnswers,
+    nextContact = contact,
+    reportError = setError,
+  ): Promise<string | null> => {
     if (savingRef.current) return null;
     if (!contactAgreementRef.current) {
-      setError('Enregistrez vos coordonnées pour demander à être recontacté(e).');
+      reportError('Enregistrez vos coordonnées pour demander à être recontacté(e).');
       return null;
     }
     savingRef.current = true;
     setSaving(true);
-    setError('');
+    reportError('');
     try {
       const params = new URLSearchParams(window.location.search);
       const utm = {
@@ -320,13 +325,13 @@ export default function AcquisitionFlow() {
       });
       const result = await response.json() as { error?: string; reference?: string; requestId?: string };
       if (!response.ok || !result.reference || !result.requestId) {
-        setError(result.error || 'Votre demande n’a pas pu être enregistrée. Réessayez.');
+        reportError(result.error || 'Votre demande n’a pas pu être enregistrée. Réessayez.');
         return null;
       }
       setReference(result.reference);
       return result.requestId;
     } catch {
-      setError('La connexion a été interrompue. Votre demande reste sur cette page ; réessayez.');
+      reportError('La connexion a été interrompue. Votre demande reste sur cette page ; réessayez.');
       return null;
     } finally {
       savingRef.current = false;
@@ -448,13 +453,19 @@ export default function AcquisitionFlow() {
     value: NonNullable<AcquisitionAnswers[K]>,
   ) => {
     if (saving || savingRef.current) return;
-    const nextAnswers = { ...answers, [key]: value };
+    const active = activeAcquisitionAnswers(answers, 'quick');
+    const group = key === 'budgetStatus' || key === 'venueStatus' || key === 'providerStatus'
+      ? 'preparations' : 'guestPreparation';
+    const nextAnswers = {
+      ...active,
+      [key]: value,
+      skippedSteps: active.skippedSteps?.filter((step) => step !== key && step !== group),
+    };
     setAnswers(nextAnswers);
     await saveRequest(nextAnswers);
   };
 
-  const finish = () => {
-    if (saving || savingRef.current || error) return;
+  const completeEvaluation = () => {
     trackPixel('CompleteRegistration', { content_name: 'acquisition_demande' });
     setStage('complete');
     try {
@@ -465,8 +476,30 @@ export default function AcquisitionFlow() {
     }
   };
 
+  const finish = () => {
+    if (saving || savingRef.current || error) return;
+    completeEvaluation();
+  };
+
+  const setPlanningInterest = async (interested: boolean): Promise<boolean> => {
+    if (saving || savingRef.current) return false;
+    const nextAnswers: AcquisitionAnswers = {
+      ...answers,
+      planningInterest: interested,
+      skippedSteps: answers.skippedSteps?.filter((step) => step !== 'planning'),
+    };
+    // Commit the choice only once the same request has been updated successfully.
+    // An optional offer error must not prevent finishing an already saved invitation request.
+    if (!await saveRequest(nextAnswers, contact, setPlanningError)) return false;
+    setAnswers(nextAnswers);
+    setError('');
+    if (!interested) completeEvaluation();
+    return true;
+  };
+
   const whatsappText = `Bonjour, je souhaite parler de ma demande Eventia ${reference}${estimate?.totalMaxCents != null ? ` (estimation : ${formatAcquisitionUsd(estimate.totalMaxCents)})` : ''}.`;
   const whatsappUrl = `${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(whatsappText)}`;
+  const planningWhatsappUrl = `${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(`Bonjour, ma demande Eventia porte la référence ${reference}. Je souhaite échanger sur mes besoins d’organisation et être informé(e) de votre projet d’outil de planification, de son contenu et de son tarif lorsqu’ils seront précisés.`)}`;
   const currentQuestion = questions[questionIndex];
   const displayPrice = estimate?.totalMaxCents != null
     ? formatAcquisitionUsd(estimate.totalMaxCents)
@@ -691,36 +724,14 @@ export default function AcquisitionFlow() {
                   );
                 })}
               </div>
-              <div className="mt-6 overflow-hidden rounded-3xl border border-violet-400/20 bg-gradient-to-br from-violet-950/80 to-gray-900 p-5 sm:p-6">
-                <div className="flex items-start gap-3">
-                  <AdvisorAvatar size="large" />
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-violet-300">Conseil Eventia</p>
-                    <h2 className="mt-1 text-lg font-extrabold text-white">Vos 3 priorités</h2>
-                    <p className="mt-1 text-xs leading-relaxed text-violet-100/70">Elles se basent sur vos réponses « Pas encore » et « Aucun ».</p>
-                  </div>
-                </div>
-                {priorities.length ? (
-                  <ol className="mt-5 space-y-2">
-                    {priorities.map((priority, index) => (
-                      <li key={priority} className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.04] px-3 py-3 text-sm text-violet-50">
-                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-violet-400/15 text-xs font-extrabold text-violet-200">{index + 1}</span>
-                        <span>{priority}</span>
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
-                  checklistAnsweredCount === checklistQuestions.length ? (
-                    <p className="mt-5 flex items-center gap-2 rounded-xl border border-emerald-300/15 bg-emerald-300/[0.06] px-3 py-3 text-sm text-emerald-100">
-                      <Check className="h-4 w-4 shrink-0" aria-hidden="true" /> Aucun point « Pas encore » ou « Aucun » à signaler pour le moment.
-                    </p>
-                  ) : (
-                    <p className="mt-5 rounded-xl border border-violet-300/10 bg-white/[0.04] px-3 py-3 text-sm text-violet-100/80">
-                      Vos réponses « Pas encore » et « Aucun » feront apparaître ici les points à prioriser.
-                    </p>
-                  )
-                )}
-              </div>
+              <PlanningOverview
+                answers={answers}
+                reference={reference}
+                saving={saving}
+                error={planningError}
+                onInterestChange={setPlanningInterest}
+                whatsappUrl={planningWhatsappUrl}
+              />
               {error && <ErrorMessage>{error}</ErrorMessage>}
             </section>
           )}
@@ -731,6 +742,7 @@ export default function AcquisitionFlow() {
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-violet-500/15 text-violet-300"><Check className="h-8 w-8" /></div>
               <h1 className="mt-5 text-3xl font-extrabold">Votre évaluation est terminée.</h1>
               <p className="mt-3 text-sm text-gray-300">Votre demande {reference} est enregistrée. Notre équipe pourra vous recontacter sur WhatsApp.</p>
+              {answers.planningInterest === true && <p className="mt-3 text-sm text-violet-200">Votre intérêt pour l’outil de planification est aussi enregistré. Eventia pourra vous informer lorsque l’offre et son tarif seront précisés.</p>}
               <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-6 flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-[#25D366] px-5 py-4 font-extrabold text-gray-950">
                 <WhatsAppGlyph className="h-6 w-6" /> Écrire à Eventia sur WhatsApp
               </a>

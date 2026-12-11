@@ -42,13 +42,13 @@ test('acquisition submission and selective admin deletion enforce the actual SQL
     }
   }
 
-  async function submit(key, phone) {
+  async function submit(key, phone, answers = {}) {
     const { rows } = await db.query(`
       SELECT * FROM public.submit_acquisition_request(
         $1::uuid, $2::text, $3::text, $4::text, true, 'quick',
         $5::jsonb, 49, 49, true, '{}'::jsonb, ''
       )
-    `, [key, 'Prospect test', phone, phone, JSON.stringify({ quantityMode: 'exact', quantity: 49, quantityBand: 'under_50' })]);
+    `, [key, 'Prospect test', phone, phone, JSON.stringify({ quantityMode: 'exact', quantity: 49, quantityBand: 'under_50', ...answers })]);
     return rows[0];
   }
 
@@ -92,6 +92,30 @@ test('acquisition submission and selective admin deletion enforce the actual SQL
       const other = await asRole('anon', null, () => submit(secondKey, '+243990000002'));
       secondRequest = other.request_id;
       assert.notEqual(secondRequest, firstRequest);
+    });
+
+    await t.test('anonymous idempotent updates preserve the same request and lead for either planning choice', async () => {
+      const otherAnswers = { organizer: 'family', eventTiming: 'one_to_three_months', biggestConcern: 'budget' };
+      for (const planningInterest of [true, false]) {
+        const result = await asRole('anon', null, () => submit(firstKey, '+243990000001', { ...otherAnswers, planningInterest }));
+        assert.equal(result.request_id, firstRequest);
+        const { rows } = await db.query('SELECT lead_id, brief, price_version, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional FROM public.service_requests WHERE idempotency_key = $1', [firstKey]);
+        assert.equal(rows.length, 1);
+        const { lead_id, brief, ...estimate } = rows[0];
+        assert.equal(lead_id, firstLead);
+        assert.equal(brief.planningInterest, planningInterest);
+        assert.equal(typeof brief.planningInterest, 'boolean');
+        assert.deepEqual(brief, { quantityMode: 'exact', quantity: 49, quantityBand: 'under_50', ...otherAnswers, planningInterest });
+        assert.deepEqual(estimate, {
+          price_version: 'design-usd-0.30-v1', unit_price_cents: 30,
+          quantity_min: 49, quantity_max: 49, estimate_min_cents: 1470, estimate_max_cents: 1470,
+          provisional: true,
+        });
+        assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.service_requests WHERE lead_id = $1', [firstLead])).rows[0].total, 1);
+        assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.acquisition_leads WHERE phone_e164 = $1', ['+243990000001'])).rows[0].total, 1);
+        assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.request_activities WHERE request_id = $1', [firstRequest])).rows[0].total, 1);
+      }
+      assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.service_requests')).rows[0].total, 2);
     });
 
     await t.test('anonymous callers cannot read prospects, requests or history, or delete requests', async () => {

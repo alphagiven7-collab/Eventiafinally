@@ -6,6 +6,7 @@ export const acquisitionBriefLabels: Record<string, string> = {
   city: 'Ville', cityUnknown: 'Ville inconnue', budgetStatus: 'Budget prévisionnel',
   venueStatus: 'Réservation du lieu', venueAddress: 'Adresse du lieu', providerStatus: 'Prestataires principaux',
   guestListStatus: 'Liste d’invités', seatingStatus: 'Répartition par tables',
+  planningInterest: 'Intérêt pour l’outil de planification',
   eventTiming: 'Délai avant l’événement', quantityBand: 'Tranche d’invitations', organizer: 'Organisation assurée par',
   invitationMethod: 'Envoi des invitations', rsvpMethod: 'Suivi des confirmations',
   outOfTownGuests: 'Invités hors de la ville ou à l’étranger', biggestConcern: 'Principal souci',

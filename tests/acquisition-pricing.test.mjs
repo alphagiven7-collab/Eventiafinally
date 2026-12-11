@@ -70,6 +70,12 @@ test('uses the single shared price version', () => {
   assert.equal(ACQUISITION_PRICE_VERSION, 'design-usd-0.30-v1');
 });
 
+test('marks a band-based upper amount as indicative without changing its price', () => {
+  const estimate = calculateAcquisitionEstimate({ mode: 'exact', quantity: 350, provisional: true });
+  assert.equal(estimate.totalMaxCents, 10_500);
+  assert.equal(estimate.provisional, true);
+});
+
 test('prices the upper value of each invitation band', () => {
   for (const [quantity, totalCents] of [[49, 1_470], [100, 3_000], [150, 4_500], [200, 6_000], [250, 7_500], [300, 9_000], [350, 10_500]]) {
     const estimate = calculateAcquisitionEstimate({ mode: 'exact', quantity });

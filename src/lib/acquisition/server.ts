@@ -2,6 +2,14 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseReady } from '@/config/supabase';
 
+export function acquisitionMutationOriginResponse(request: Request) {
+  const origin = request.headers.get('origin');
+  if (origin && origin !== new URL(request.url).origin) {
+    return NextResponse.json({ error: 'Origine de la modification non autorisée.' }, { status: 403 });
+  }
+  return null;
+}
+
 export async function requireAcquisitionAdmin() {
   if (!isSupabaseReady()) {
     return {

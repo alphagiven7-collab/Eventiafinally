@@ -5,7 +5,7 @@ export const ACQUISITION_UNIT_PRICE_CENTS = Math.round(PRICE_PER_GUEST_USD * 100
 export const MAX_ACQUISITION_INVITATIONS = 10_000;
 
 export type AcquisitionQuantity =
-  | { mode: 'exact'; quantity: number }
+  | { mode: 'exact'; quantity: number; provisional?: boolean }
   | { mode: 'range'; min: number; max: number }
   | { mode: 'people'; people: number; couples?: number | null }
   | { mode: 'unknown' };
@@ -32,6 +32,7 @@ export function calculateAcquisitionEstimate(input: AcquisitionQuantity): Acquis
     if (!isValidQuantity(input.quantity)) return null;
     quantityMin = input.quantity;
     quantityMax = input.quantity;
+    provisional = input.provisional === true;
   } else if (input.mode === 'range') {
     if (
       !isValidQuantity(input.min)

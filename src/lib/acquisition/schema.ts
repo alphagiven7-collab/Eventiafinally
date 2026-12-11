@@ -227,7 +227,7 @@ export function quantityInputFromAnswers(answers: AcquisitionAnswers) {
     case 'exact':
       return answers.quantity === undefined
         ? { mode: 'unknown' as const }
-        : { mode: 'exact' as const, quantity: answers.quantity };
+        : { mode: 'exact' as const, quantity: answers.quantity, ...(answers.quantityBand ? { provisional: true } : {}) };
     case 'people':
       return answers.people === undefined
         ? { mode: 'unknown' as const }

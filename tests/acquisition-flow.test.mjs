@@ -19,6 +19,48 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const schema = require(resolve(root, 'src/lib/acquisition/schema.ts'));
 const { normalizeAcquisitionPhone } = require(resolve(root, 'src/lib/acquisition/phone.ts'));
 const { preparationPriorities, scorePreparation } = require(resolve(root, 'src/lib/acquisition/readiness.ts'));
+const { acquisitionDraft, restoreAcquisitionDraft, ACQUISITION_DRAFT_LIFETIME } = require(resolve(root, 'src/lib/acquisition/draft.ts'));
+
+test('a recovered evaluation survives repeated reloads at the contact screen', () => {
+  const answers = { eventTiming: 'one_to_three_months', quantityBand: '50_100', quantityMode: 'exact', quantity: 100 };
+  let draft = acquisitionDraft({ reference: 'EVT-ABCDEF12', stage: 'checklist', questionIndex: 6, answers }, 1_000);
+  for (let reload = 0; reload < 3; reload += 1) {
+    const restored = restoreAcquisitionDraft(JSON.stringify(draft), 7, 2_000 + reload);
+    assert.equal(restored.stage, 'checklist');
+    assert.deepEqual(restored.answers, answers);
+    draft = acquisitionDraft(restored, 3_000 + reload);
+  }
+});
+
+test('legacy contact-stage drafts retain their answers and resume position', () => {
+  const draft = restoreAcquisitionDraft(JSON.stringify({
+    reference: 'EVT-ABCDEF12', stage: 'contact', questionIndex: 3,
+    answers: { organizer: 'family' },
+  }), 7, 1_000);
+  assert.equal(draft.stage, 'questions');
+  assert.equal(draft.questionIndex, 3);
+  assert.equal(draft.answers.organizer, 'family');
+});
+
+test('local drafts expire and reject corrupt or completed state', () => {
+  const draft = acquisitionDraft({ reference: 'EVT-ABCDEF12', stage: 'questions', questionIndex: 1, answers: {} }, 1_000);
+  assert.equal(restoreAcquisitionDraft(JSON.stringify(draft), 7, 1_000 + ACQUISITION_DRAFT_LIFETIME), null);
+  assert.equal(restoreAcquisitionDraft('{broken', 7), null);
+  assert.equal(restoreAcquisitionDraft(JSON.stringify({ ...draft, stage: 'complete' }), 7, 1_000), null);
+});
+
+test('local draft serialization strips free text and personal event details', () => {
+  const draft = acquisitionDraft({ reference: 'EVT-ABCDEF12', stage: 'questions', questionIndex: 99,
+    answers: { organizer: 'family', displayNames: 'Private names', notes: 'Private details', city: 'Private city' },
+  }, 1_000);
+  assert.deepEqual(draft.answers, { organizer: 'family' });
+  assert.equal(restoreAcquisitionDraft(JSON.stringify(draft), 7, 2_000).questionIndex, 6);
+});
+
+test('an invitation band keeps its representative amount provisional', () => {
+  assert.deepEqual(schema.quantityInputFromAnswers({ quantityMode: 'exact', quantity: 350, quantityBand: 'over_300' }),
+    { mode: 'exact', quantity: 350, provisional: true });
+});
 
 test('quick requests remove complete-only and skipped answers', () => {
   const brief = schema.activeAcquisitionAnswers({

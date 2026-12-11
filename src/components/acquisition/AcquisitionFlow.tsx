@@ -18,16 +18,16 @@ import { TEAM_WHATSAPP_URL } from '@/constants/contact';
 import { PRICE_PER_GUEST_USD } from '@/constants/pricing';
 import {
   activeAcquisitionAnswers,
-  acquisitionAnswersSchema,
   quantityInputFromAnswers,
   type AcquisitionAnswers,
 } from '@/lib/acquisition/schema';
 import { calculateAcquisitionEstimate, formatAcquisitionUsd } from '@/lib/acquisition/pricing';
 import { normalizeAcquisitionPhone } from '@/lib/acquisition/phone';
 import { preparationPriorities, scorePreparation } from '@/lib/acquisition/readiness';
+import { acquisitionDraft, restoreAcquisitionDraft, type AcquisitionResumeStage } from '@/lib/acquisition/draft';
 import { trackPixel, trackPixelCustom, trackPixelOnce } from '@/lib/analytics/pixel';
 
-type ContactDetails = { name: string; phone: string; consent: boolean };
+type ContactDetails = { name: string; phone: string };
 type Stage = 'contact' | 'questions' | 'confirmation' | 'checklist' | 'complete';
 type QuestionId = 'timing' | 'quantity' | 'organizer' | 'invitationMethod' | 'rsvpMethod' | 'outOfTownGuests' | 'biggestConcern';
 type Question = {
@@ -43,13 +43,13 @@ const REQUEST_KEY = 'eventia-acquisition-request-key-v2';
 const FLOW_STATE_KEY = 'eventia-acquisition-flow-v2';
 
 const questions: Question[] = [
-  { id: 'timing', step: 1, title: 'Dans combien de temps a lieu l’événement ?', description: 'Un délai court laisse moins de temps pour coordonner les détails.', art: 'calendar' },
-  { id: 'quantity', step: 2, title: 'Combien d’invitations prévoyez-vous ?', description: 'Choisissez la tranche qui se rapproche le plus de votre liste.', art: 'guests' },
-  { id: 'organizer', step: 3, title: 'Qui gère l’organisation ?', description: 'Une personne référente facilite les décisions et le suivi.', art: 'wedding' },
-  { id: 'invitationMethod', step: 4, title: 'Comment envoyez-vous les invitations aujourd’hui ?', description: 'Le mode d’envoi influence la facilité du suivi.', art: 'share' },
-  { id: 'rsvpMethod', step: 5, title: 'Comment suivez-vous les confirmations de présence ?', description: 'Un suivi clair évite les oublis et les relances de dernière minute.', art: 'customize' },
-  { id: 'outOfTownGuests', step: 6, title: 'Des invités vivent-ils hors de la ville ou à l’étranger ?', description: 'Ils ont souvent besoin des informations pratiques plus tôt.', art: 'guests' },
-  { id: 'biggestConcern', step: 6, title: 'Quel est votre plus grand souci ?', description: 'Cela nous aide à identifier le point qui mérite le plus d’attention.', art: 'customize' },
+  { id: 'timing', step: 1, title: 'Dans combien de temps aura lieu votre événement ?', description: 'Le délai aide à décider quoi régler en premier.', art: 'calendar' },
+  { id: 'quantity', step: 2, title: 'Combien d’invitations prévoyez-vous ?', description: 'Cette tranche sert à estimer le prix et à prévoir le suivi des réponses.', art: 'guests' },
+  { id: 'organizer', step: 3, title: 'Qui coordonne les préparatifs ?', description: 'Une personne référente aide à centraliser les décisions.', art: 'wedding' },
+  { id: 'invitationMethod', step: 4, title: 'Comment envoyez-vous les invitations ?', description: 'Un suivi clair permet de savoir qui a reçu son invitation.', art: 'share' },
+  { id: 'rsvpMethod', step: 5, title: 'Comment suivez-vous les confirmations ?', description: 'Les réponses servent à prévoir les places, les repas et les dépenses.', art: 'customize' },
+  { id: 'outOfTownGuests', step: 6, title: 'Des invités viennent-ils d’une autre ville ou de l’étranger ?', description: 'Ils peuvent avoir besoin des informations pratiques plus tôt.', art: 'guests' },
+  { id: 'biggestConcern', step: 6, title: 'Quel point vous préoccupe le plus ?', description: 'Votre réponse aide à repérer la priorité la plus utile pour vous.', art: 'customize' },
 ];
 
 const quantityBands = [
@@ -63,28 +63,28 @@ const quantityBands = [
 ] as const;
 
 const timingOptions: readonly Option<NonNullable<AcquisitionAnswers['eventTiming']>>[] = [
-  { value: 'under_month', label: 'Moins d’un mois', risk: 'Le délai est court : clarifier les priorités dès maintenant peut éviter les urgences.' },
-  { value: 'one_to_three_months', label: '1 à 3 mois', risk: 'Le calendrier avance vite ; mieux vaut fixer les décisions importantes sans tarder.' },
+  { value: 'under_month', label: 'Moins d’un mois', risk: 'Il reste peu de temps : concentrez-vous d’abord sur les points qui ne sont pas encore réglés.' },
+  { value: 'one_to_three_months', label: '1 à 3 mois', risk: 'Fixez les décisions importantes pour pouvoir informer vos invités à temps.' },
   { value: 'three_to_six_months', label: '3 à 6 mois' },
   { value: 'over_six_months', label: 'Plus de 6 mois' },
 ];
 const organizerOptions: readonly Option<NonNullable<AcquisitionAnswers['organizer']>>[] = [
-  { value: 'self', label: 'Vous', risk: 'Porter seul(e) l’organisation peut rendre le suivi de chaque détail plus lourd.' },
-  { value: 'family', label: 'La famille', risk: 'Quand plusieurs proches s’organisent, les informations peuvent se disperser.' },
+  { value: 'self', label: 'Vous', risk: 'Choisissez une personne de confiance à qui déléguer une partie du suivi.' },
+  { value: 'family', label: 'La famille', risk: 'Convenez de qui centralise les décisions pour éviter les informations dispersées.' },
   { value: 'planner', label: 'Un wedding planner' },
 ];
 const invitationOptions: readonly Option<NonNullable<AcquisitionAnswers['invitationMethod']>>[] = [
   { value: 'paper', label: 'Papier', risk: 'Avec des invitations papier, les changements et réponses peuvent être difficiles à centraliser.' },
-  { value: 'whatsapp', label: 'WhatsApp', risk: 'Sans liste centralisée, les réponses WhatsApp peuvent se perdre dans les conversations.' },
+  { value: 'whatsapp', label: 'WhatsApp', risk: 'Les réponses peuvent se disperser dans les conversations. Une liste unique aide à les retrouver.' },
   { value: 'not_yet', label: 'Pas encore', risk: 'Sans invitations envoyées, les invités ont moins de temps pour s’organiser et répondre.' },
 ];
 const rsvpOptions: readonly Option<NonNullable<AcquisitionAnswers['rsvpMethod']>>[] = [
   { value: 'notebook', label: 'Carnet', risk: 'Un carnet peut être difficile à partager et à actualiser quand les réponses arrivent.' },
   { value: 'calls', label: 'Appels', risk: 'Les appels demandent du temps et les réponses peuvent rester difficiles à consolider.' },
-  { value: 'no_follow_up', label: 'Pas de suivi', risk: 'Sans suivi des réponses, le nombre de présents risque de rester incertain.' },
+  { value: 'no_follow_up', label: 'Pas de suivi', risk: 'Commencez à noter les réponses pour savoir combien d’invités prévoir.' },
 ];
 const outOfTownOptions: readonly Option<NonNullable<AcquisitionAnswers['outOfTownGuests']>>[] = [
-  { value: true, label: 'Oui', risk: 'Les invités éloignés ont besoin d’informations pratiques et d’un délai suffisant.' },
+  { value: true, label: 'Oui', risk: 'Communiquez-leur le lieu, l’heure et les informations d’accès à l’avance.' },
   { value: false, label: 'Non' },
 ];
 const concernOptions: readonly Option<NonNullable<AcquisitionAnswers['biggestConcern']>>[] = [
@@ -174,10 +174,6 @@ const stepKey: Record<QuestionId, keyof AcquisitionAnswers> = {
   biggestConcern: 'biggestConcern',
 };
 
-function isStage(value: unknown): value is Stage {
-  return value === 'questions' || value === 'confirmation' || value === 'checklist' || value === 'complete';
-}
-
 function filterPhoneInput(value: string): string {
   const filtered = value.replace(/[^\d+]/g, '');
   const digits = filtered.replace(/\+/g, '');
@@ -186,15 +182,17 @@ function filterPhoneInput(value: string): string {
 
 export default function AcquisitionFlow() {
   const [stage, setStage] = useState<Stage>('contact');
-  const [resumeStage, setResumeStage] = useState<Stage>('questions');
+  const [resumeStage, setResumeStage] = useState<AcquisitionResumeStage>('questions');
   const [questionIndex, setQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState<AcquisitionAnswers>({});
-  const [contact, setContact] = useState<ContactDetails>({ name: '', phone: '', consent: false });
+  const [contact, setContact] = useState<ContactDetails>({ name: '', phone: '' });
   const [reference, setReference] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [awarenessMessage, setAwarenessMessage] = useState('');
   const keyRef = useRef('');
+  const savingRef = useRef(false);
+  const contactAgreementRef = useRef(false);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
   const estimate = useMemo(() => calculateAcquisitionEstimate(quantityInputFromAnswers(answers)), [answers]);
@@ -208,25 +206,25 @@ export default function AcquisitionFlow() {
       keyRef.current = window.sessionStorage.getItem(REQUEST_KEY) || '';
       const saved = window.sessionStorage.getItem(FLOW_STATE_KEY);
       if (saved) {
-        const state = JSON.parse(saved) as {
-          reference?: unknown;
-          stage?: unknown;
-          questionIndex?: unknown;
-          answers?: unknown;
-        };
-        const parsed = acquisitionAnswersSchema.safeParse(state.answers);
-        if (parsed.success && typeof state.reference === 'string' && isStage(state.stage) && state.stage !== 'complete') {
+        const draft = restoreAcquisitionDraft(saved, questions.length);
+        if (draft) {
           // Session recovery intentionally hydrates user state from browser storage.
           // eslint-disable-next-line react-hooks/set-state-in-effect
-          setAnswers(parsed.data);
-          setReference(state.reference);
-          setResumeStage(state.stage);
-          setQuestionIndex(typeof state.questionIndex === 'number' ? Math.min(Math.max(state.questionIndex, 0), questions.length - 1) : 0);
+          setAnswers(draft.answers);
+          setReference(draft.reference);
+          setResumeStage(draft.stage);
+          setQuestionIndex(draft.questionIndex);
+        } else {
+          keyRef.current = '';
+          window.sessionStorage.removeItem(FLOW_STATE_KEY);
+          window.sessionStorage.removeItem(REQUEST_KEY);
         }
       }
     } catch {
+      keyRef.current = '';
       try {
         window.sessionStorage.removeItem(FLOW_STATE_KEY);
+        window.sessionStorage.removeItem(REQUEST_KEY);
       } catch {
         // Storage is optional; the contact form remains usable.
       }
@@ -236,16 +234,16 @@ export default function AcquisitionFlow() {
   useEffect(() => {
     if (!reference || stage === 'complete') return;
     try {
-      window.sessionStorage.setItem(FLOW_STATE_KEY, JSON.stringify({
+      window.sessionStorage.setItem(FLOW_STATE_KEY, JSON.stringify(acquisitionDraft({
         reference,
-        stage,
+        stage: stage === 'contact' ? resumeStage : stage,
         questionIndex,
         answers,
-      }));
+      })));
     } catch {
       // The server record remains available if browser storage is disabled.
     }
-  }, [answers, questionIndex, reference, stage]);
+  }, [answers, questionIndex, reference, resumeStage, stage]);
 
   useEffect(() => {
     const updateViewport = () => {
@@ -287,6 +285,12 @@ export default function AcquisitionFlow() {
   };
 
   const saveRequest = async (nextAnswers: AcquisitionAnswers, nextContact = contact): Promise<string | null> => {
+    if (savingRef.current) return null;
+    if (!contactAgreementRef.current) {
+      setError('Enregistrez vos coordonnées pour demander à être recontacté(e).');
+      return null;
+    }
+    savingRef.current = true;
     setSaving(true);
     setError('');
     try {
@@ -308,7 +312,7 @@ export default function AcquisitionFlow() {
           contact: {
             name: nextContact.name.trim(),
             phone: normalizeAcquisitionPhone(nextContact.phone) || nextContact.phone.trim(),
-            consent: nextContact.consent,
+            consent: contactAgreementRef.current,
           },
           utm,
           website: '',
@@ -325,12 +329,13 @@ export default function AcquisitionFlow() {
       setError('La connexion a été interrompue. Votre demande reste sur cette page ; réessayez.');
       return null;
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
   const submitContact = async () => {
-    if (saving) return;
+    if (saving || savingRef.current) return;
     if (!contact.name.trim()) {
       setError('Indiquez votre nom.');
       return;
@@ -339,10 +344,8 @@ export default function AcquisitionFlow() {
       setError('Saisissez un numéro WhatsApp valide pour la RDC.');
       return;
     }
-    if (!contact.consent) {
-      setError('Votre accord est nécessaire pour être recontacté(e) au sujet de cette demande.');
-      return;
-    }
+    // The contact button explicitly requests a reply; no consent is inferred from visiting this page.
+    contactAgreementRef.current = true;
     const alreadyHadRequest = Boolean(reference);
     const requestId = await saveRequest(answers);
     if (!requestId) return;
@@ -375,7 +378,7 @@ export default function AcquisitionFlow() {
     key: K,
     value: NonNullable<AcquisitionAnswers[K]>,
   ) => {
-    if (saving) return;
+    if (saving || savingRef.current) return;
     const currentQuestion = questions[questionIndex];
     const nextAnswers: AcquisitionAnswers = {
       ...answers,
@@ -396,7 +399,7 @@ export default function AcquisitionFlow() {
   };
 
   const skipQuestion = async () => {
-    if (saving) return;
+    if (saving || savingRef.current) return;
     const currentQuestion = questions[questionIndex];
     const key = stepKey[currentQuestion.id];
     const nextAnswers: AcquisitionAnswers = {
@@ -415,7 +418,7 @@ export default function AcquisitionFlow() {
   };
 
   const skipToContact = async () => {
-    if (saving) return;
+    if (saving || savingRef.current) return;
     const currentQuestion = questions[questionIndex];
     const nextAnswers: AcquisitionAnswers = {
       ...answers,
@@ -444,14 +447,14 @@ export default function AcquisitionFlow() {
     key: K,
     value: NonNullable<AcquisitionAnswers[K]>,
   ) => {
-    if (saving) return;
+    if (saving || savingRef.current) return;
     const nextAnswers = { ...answers, [key]: value };
     setAnswers(nextAnswers);
     await saveRequest(nextAnswers);
   };
 
   const finish = () => {
-    if (saving || error) return;
+    if (saving || savingRef.current || error) return;
     trackPixel('CompleteRegistration', { content_name: 'acquisition_demande' });
     setStage('complete');
     try {
@@ -528,17 +531,20 @@ export default function AcquisitionFlow() {
           </div>
 
           {stage === 'contact' && (
-            <section>
+            <form id="acquisition-contact" onSubmit={(event) => { event.preventDefault(); void submitContact(); }} aria-describedby="contact-purpose">
               <div className="mb-5 flex items-center justify-between overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
                 <p className="max-w-[190px] text-sm font-semibold leading-relaxed text-violet-100">On vous accompagne, un pas à la fois.</p>
                 <StoryArt name="welcome" alt="" className="h-20 w-24 object-contain" />
               </div>
-              <h1 className="text-3xl font-extrabold leading-tight">Commençons par faire connaissance.</h1>
-              <p className="mt-3 text-sm leading-relaxed text-gray-300">Nous enregistrons votre demande maintenant. Vous pourrez ensuite évaluer votre organisation, étape par étape.</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-violet-300">Évaluation de votre événement</p>
+              <h1 className="mt-2 text-3xl font-extrabold leading-tight">Voyons ce qui est prêt et ce qu’il reste à organiser.</h1>
+              <p className="mt-3 text-sm leading-relaxed text-gray-300">Quelques questions pour repérer vos priorités et estimer vos invitations numériques. Votre demande est enregistrée dès cette étape.</p>
+              {reference && <p className="mt-3 text-sm text-violet-200">Votre évaluation a été retrouvée. Ressaisissez vos coordonnées pour la reprendre.</p>}
               <label className="mt-7 block text-sm font-semibold">
                 Votre nom
                 <input
                   autoComplete="name"
+                  required
                   value={contact.name}
                   onChange={(event) => setContact((value) => ({ ...value, name: event.target.value }))}
                   placeholder="Nom et prénom"
@@ -552,6 +558,7 @@ export default function AcquisitionFlow() {
                   type="tel"
                   inputMode="tel"
                   autoComplete="tel"
+                  required
                   value={contact.phone}
                   onChange={(event) => setContact((value) => ({ ...value, phone: filterPhoneInput(event.target.value) }))}
                   placeholder="Votre numéro de téléphone"
@@ -559,18 +566,10 @@ export default function AcquisitionFlow() {
                   className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
                 />
               </label>
-              <label className="mt-5 flex min-h-8 items-center gap-2 whitespace-nowrap text-[11px] text-gray-300">
-                <input
-                  type="checkbox"
-                  checked={contact.consent}
-                  onChange={(event) => setContact((value) => ({ ...value, consent: event.target.checked }))}
-                  className="h-4 w-4 shrink-0 accent-violet-500"
-                />
-                J’accepte qu’Eventia me contacte pour ma demande.
-              </label>
+              <p id="contact-purpose" className="mt-5 text-xs leading-relaxed text-gray-300">En continuant, vous demandez à Eventia de vous recontacter sur WhatsApp au sujet de ce projet.</p>
               {error && <ErrorMessage>{error}</ErrorMessage>}
               <p className="mt-5 text-xs leading-relaxed text-gray-500">La mesure Meta évalue les campagnes ; vos coordonnées et réponses ne sont pas envoyées dans ses événements.</p>
-            </section>
+            </form>
           )}
 
           {stage === 'questions' && (
@@ -616,8 +615,8 @@ export default function AcquisitionFlow() {
                 <p className="mt-2 text-xs leading-relaxed text-violet-200">Calculée à {PRICE_PER_GUEST_USD.toFixed(2)} $ par invitation, sur la valeur haute de la tranche sélectionnée.</p>
                 {answers.quantityBand === 'over_300' && <p className="mt-2 text-xs text-violet-200">Pour « Plus de 300 », l’estimation est calculée sur une base de 350 invitations.</p>}
               </div>
-              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-5 flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-[#25D366] px-5 py-4 text-center text-base font-extrabold text-gray-950 transition hover:bg-[#1fc45d]">
-                <WhatsAppGlyph className="h-6 w-6" /> Continuer sur WhatsApp
+              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mx-auto mt-5 flex min-h-10 w-fit items-center justify-center gap-2 rounded-full border border-[#25D366]/40 bg-[#25D366]/10 px-4 py-2 text-center text-xs font-bold text-[#8df0ad] transition hover:bg-[#25D366]/20">
+                <WhatsAppGlyph className="h-4 w-4" /> Une question ? WhatsApp
               </a>
               <p className="mt-3 text-center text-xs text-gray-400">Le message inclut votre référence {reference}.</p>
               {error && <ErrorMessage>{error}</ErrorMessage>}
@@ -631,8 +630,8 @@ export default function AcquisitionFlow() {
                 <div className="relative flex items-center justify-between gap-4">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-violet-300">Vos préparatifs</p>
-                    <h1 className="mt-2 text-2xl font-extrabold leading-tight sm:text-3xl">Votre checklist, simplement.</h1>
-                    <p className="mt-2 max-w-xs text-sm leading-relaxed text-violet-100/80">Cinq repères pour voir ce qui est prêt et ce qui mérite votre attention.</p>
+                    <h1 className="mt-2 text-2xl font-extrabold leading-tight sm:text-3xl">Faites le point sur cinq repères clés.</h1>
+                    <p className="mt-2 max-w-xs text-sm leading-relaxed text-violet-100/80">Budget, lieu, prestataires, liste d’invités et plan de table. Votre résultat résume ces cinq éléments.</p>
                   </div>
                   <StoryArt name="customize" alt="" className="h-24 w-24 shrink-0 object-contain sm:h-28 sm:w-28" />
                 </div>
@@ -747,8 +746,8 @@ export default function AcquisitionFlow() {
         >
           <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
             {stage === 'contact' && (
-              <button type="button" onClick={() => void submitContact()} disabled={saving} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-60">
-                {saving ? <><LoaderCircle className="h-4 w-4 animate-spin" /> Enregistrement…</> : <>Enregistrer et continuer <ArrowRight className="h-4 w-4" /></>}
+              <button type="submit" form="acquisition-contact" disabled={saving} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-60">
+                {saving ? <><LoaderCircle className="h-4 w-4 animate-spin" /> Enregistrement…</> : <>{reference ? 'Reprendre mon évaluation' : 'Enregistrer ma demande et continuer'} <ArrowRight className="h-4 w-4" /></>}
               </button>
             )}
             {stage === 'questions' && (
@@ -758,8 +757,8 @@ export default function AcquisitionFlow() {
               </div>
             )}
             {stage === 'confirmation' && (
-              <button type="button" onClick={() => { setStage('checklist'); setResumeStage('checklist'); }} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white">
-                Continuer vers la checklist <ArrowRight className="h-4 w-4" />
+              <button type="button" onClick={() => { setStage('checklist'); setResumeStage('checklist'); }} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-3 text-base font-extrabold text-white shadow-lg shadow-violet-950/60 transition hover:brightness-110">
+                Continuer vers ma checklist <ArrowRight className="h-5 w-5" />
               </button>
             )}
             {stage === 'checklist' && (

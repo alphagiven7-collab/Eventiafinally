@@ -1,13 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { Alert, Button, Card, Input, Select, Skeleton, Space, Tag, Typography, message } from 'antd';
 import { ArrowLeftOutlined, PhoneOutlined, WhatsAppOutlined } from '@ant-design/icons';
 import { formatAcquisitionUsd } from '@/lib/acquisition/pricing';
-import { TEAM_WHATSAPP_DIGITS } from '@/constants/contact';
-import { whatsAppChatUrl } from '@/lib/whatsapp/admin-contact';
+import { DeleteAcquisitionRequestButton } from '@/components/admin/DeleteAcquisitionRequestButton';
+import {
+  acquisitionAmountLabel, acquisitionBriefLabels, acquisitionLeadWhatsAppUrl, acquisitionQuantityLabel,
+  acquisitionReference, formatAcquisitionBriefValue,
+} from '@/lib/acquisition/admin-presentation';
 
 const { TextArea } = Input;
 
@@ -52,78 +55,8 @@ const paymentOptions = [
   { value: 'deposit_received', label: 'Acompte reçu' },
   { value: 'paid', label: 'Soldé' },
 ];
-const briefLabels: Record<string, string> = {
-  eventType: 'Événement',
-  dateMode: 'Type de date',
-  eventDate: 'Date',
-  eventPeriod: 'Période envisagée',
-  city: 'Ville',
-  cityUnknown: 'Ville inconnue',
-  budgetStatus: 'Budget prévisionnel',
-  venueStatus: 'Réservation du lieu',
-  venueAddress: 'Adresse du lieu',
-  providerStatus: 'Prestataires principaux',
-  guestListStatus: 'Liste d’invités',
-  seatingStatus: 'Répartition par tables',
-  quantityMode: 'Mode de quantité',
-  quantity: 'Invitations',
-  people: 'Personnes',
-  couples: 'Couples',
-  couplesUnknown: 'Couples inconnus',
-  quantityMin: 'Minimum',
-  quantityMax: 'Maximum',
-  startTiming: 'Démarrage souhaité',
-  ceremonies: 'Cérémonies',
-  venues: 'Lieux et horaires',
-  model: 'Modèle souhaité',
-  colors: 'Couleurs',
-  displayNames: 'Noms à afficher',
-  age: 'Âge',
-  eventTheme: 'Thème',
-  organization: 'Organisation',
-  speakers: 'Intervenants',
-  photoNotes: 'Photos',
-  invitationText: 'Texte',
-  program: 'Programme',
-  dressCode: 'Tenue',
-  drinks: 'Boissons',
-  music: 'Musique',
-  rsvpDeadline: 'Date limite RSVP',
-  guestListPlan: 'Liste d’invités',
-  guestNotes: 'Invités et tables',
-  notes: 'Précisions',
-  preferredContactDate: 'Jour souhaité pour être contacté(e)',
-  preferredContactTime: 'Heure souhaitée pour être contacté(e)',
-};
-const briefValueLabels: Record<string, Record<string, string>> = {
-  budgetStatus: { defined: 'Déjà défini', in_progress: 'En cours', not_defined: 'Pas encore' },
-  venueStatus: { reserved: 'Réservé', searching: 'En recherche', not_selected: 'Pas encore choisi' },
-  providerStatus: { all_reserved: 'Tous réservés', some_reserved: 'Certains réservés', not_reserved: 'Aucun réservé' },
-  guestListStatus: { ready: 'Prête', in_progress: 'En cours', not_started: 'À préparer' },
-  seatingStatus: { assigned: 'Déjà répartis', in_progress: 'En cours', not_started: 'Pas encore' },
-};
-
 function leadOf(value: AcquisitionRequest['lead']): Lead | null {
   return Array.isArray(value) ? value[0] || null : value;
-}
-
-function referenceOf(id: string): string {
-  return `EVT-${id.replaceAll('-', '').slice(0, 8).toUpperCase()}`;
-}
-
-function formatValue(value: unknown, field?: string): string {
-  if (value === null || value === undefined || value === '') return '—';
-  if (typeof value === 'boolean') return value ? 'Oui' : 'Non';
-  if (Array.isArray(value)) {
-    return value.map((item) => typeof item === 'object' && item !== null
-      ? Object.entries(item).map(([key, child]) => `${briefLabels[key] || key} : ${formatValue(child, key)}`).join(' · ')
-      : formatValue(item, field)).join('\n');
-  }
-  if (typeof value === 'object') {
-    return Object.entries(value).map(([key, child]) => `${briefLabels[key] || key} : ${formatValue(child, key)}`).join('\n');
-  }
-  if (typeof value === 'string' && field && briefValueLabels[field]?.[value]) return briefValueLabels[field][value];
-  return String(value);
 }
 
 function safeDateInput(value: string | null): string {
@@ -134,6 +67,8 @@ function safeDateInput(value: string | null): string {
 
 export default function AcquisitionRequestDetailsPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const savePending = useRef(false);
   const [request, setRequest] = useState<AcquisitionRequest | null>(null);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [assignees, setAssignees] = useState<Assignee[]>([]);
@@ -182,16 +117,11 @@ export default function AcquisitionRequestDetailsPage() {
   }, [load]);
 
   const lead = request ? leadOf(request.lead) : null;
-  const whatsappUrl = useMemo(() => lead
-    ? whatsAppChatUrl(TEAM_WHATSAPP_DIGITS, [
-        `Bonjour ${lead.full_name},`,
-        'Je vous contacte au sujet de votre demande de conception Eventia.',
-        `Référence : ${request ? referenceOf(request.id) : ''}`,
-      ].join('\n'))
-    : null, [lead, request]);
+  const whatsappUrl = useMemo(() => request ? acquisitionLeadWhatsAppUrl(lead, request.id) : null, [lead, request]);
 
   const save = async () => {
-    if (!request) return;
+    if (!request || savePending.current) return;
+    savePending.current = true;
     setSaving(true);
     setError('');
     try {
@@ -215,6 +145,7 @@ export default function AcquisitionRequestDetailsPage() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Impossible d’enregistrer le suivi.');
     } finally {
+      savePending.current = false;
       setSaving(false);
     }
   };
@@ -222,11 +153,7 @@ export default function AcquisitionRequestDetailsPage() {
   if (loading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (!request) return <div>{contextHolder}<Alert type="error" showIcon message={error || 'Demande introuvable.'} /></div>;
 
-  const amount = request.estimate_min_cents === null || request.estimate_max_cents === null
-    ? 'À préciser'
-    : request.estimate_min_cents === request.estimate_max_cents
-      ? `${formatAcquisitionUsd(request.estimate_min_cents)}${request.provisional ? ' · estimation provisoire' : ''}`
-      : `${formatAcquisitionUsd(request.estimate_min_cents)} – ${formatAcquisitionUsd(request.estimate_max_cents)}`;
+  const amount = acquisitionAmountLabel(request);
 
   return (
     <div style={{ maxWidth: 1120, display: 'grid', gap: 20 }}>
@@ -234,12 +161,13 @@ export default function AcquisitionRequestDetailsPage() {
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <div>
           <Link href="/admin/demandes"><Button type="link" icon={<ArrowLeftOutlined />} style={{ paddingLeft: 0 }}>Demandes clients</Button></Link>
-          <Typography.Title level={3} style={{ margin: 0 }}>{lead?.full_name || 'Prospect'} · {referenceOf(request.id)}</Typography.Title>
+          <Typography.Title level={3} style={{ margin: 0 }}>{lead?.full_name || 'Prospect'} · {acquisitionReference(request.id)}</Typography.Title>
           <Typography.Text type="secondary">Reçue le {new Date(request.submitted_at).toLocaleString('fr-FR')}</Typography.Text>
         </div>
         <Space wrap>
           {lead?.phone_e164 && <a href={`tel:${lead.phone_e164}`}><Button icon={<PhoneOutlined />}>Appeler</Button></a>}
           {whatsappUrl && <a href={whatsappUrl} target="_blank" rel="noreferrer"><Button type="primary" icon={<WhatsAppOutlined />} style={{ background: '#128C7E' }}>Contacter sur WhatsApp</Button></a>}
+          <DeleteAcquisitionRequestButton requestId={request.id} prospectName={lead?.full_name || 'Prospect'} disabled={saving} onDeleted={() => router.replace('/admin/demandes')} />
         </Space>
       </div>
 
@@ -253,9 +181,8 @@ export default function AcquisitionRequestDetailsPage() {
         <Card title="Estimation · non encaissée" style={{ borderRadius: 16 }}>
           <Typography.Title level={3} style={{ margin: 0 }}>{amount}</Typography.Title>
           <Typography.Text type="secondary">
-            {request.quantity_min === null ? 'Quantité à préciser' : request.quantity_min === request.quantity_max
-              ? `${request.quantity_min} invitation${request.quantity_min > 1 ? 's' : ''} × ${formatAcquisitionUsd(request.unit_price_cents)}`
-              : `${request.quantity_min} à ${request.quantity_max} invitations`}
+            {acquisitionQuantityLabel(request)}
+            {request.quantity_min !== null && ` · ${formatAcquisitionUsd(request.unit_price_cents)} par invitation`}
             {' · tarif '}{request.price_version}
           </Typography.Text>
           <div style={{ marginTop: 10 }}><Tag color={request.payment_status === 'paid' ? 'green' : request.payment_status === 'deposit_received' ? 'gold' : 'default'}>
@@ -270,8 +197,8 @@ export default function AcquisitionRequestDetailsPage() {
             .filter(([key]) => key !== 'skippedSteps')
             .map(([key, value]) => (
               <div key={key} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 0.35fr) minmax(0, 1fr)', gap: 12, borderBottom: '1px solid #f0f0f0', padding: '11px 0' }}>
-                <Typography.Text type="secondary">{briefLabels[key] || key}</Typography.Text>
-                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{formatValue(value, key)}</div>
+                <Typography.Text type="secondary">{acquisitionBriefLabels[key] || key}</Typography.Text>
+                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{formatAcquisitionBriefValue(value, key)}</div>
               </div>
             ))}
           {Object.keys(request.brief).filter((key) => key !== 'skippedSteps').length === 0 && <Typography.Text type="secondary">Aucune précision métier renseignée.</Typography.Text>}
@@ -309,7 +236,7 @@ export default function AcquisitionRequestDetailsPage() {
                   {activity.activity_type === 'submitted' ? 'Demande reçue' : activity.activity_type === 'note' ? 'Note interne' : 'Suivi mis à jour'}
                 </Typography.Text>
                 <Typography.Paragraph style={{ margin: '4px 0' }}>
-                  {activity.message || (Object.keys(activity.details || {}).length ? formatValue(activity.details) : '')}
+                  {activity.message || (Object.keys(activity.details || {}).length ? formatAcquisitionBriefValue(activity.details) : '')}
                 </Typography.Paragraph>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>{new Date(activity.created_at).toLocaleString('fr-FR')}</Typography.Text>
               </div>

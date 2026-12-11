@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireAcquisitionAdmin } from '@/lib/acquisition/server';
+import { acquisitionMutationOriginResponse, requireAcquisitionAdmin } from '@/lib/acquisition/server';
 
 const uuidSchema = z.string().uuid();
 const updateSchema = z.object({
@@ -46,6 +46,8 @@ export async function GET(_request: Request, { params }: RouteContext) {
 }
 
 export async function PATCH(request: Request, { params }: RouteContext) {
+  const originResponse = acquisitionMutationOriginResponse(request);
+  if (originResponse) return originResponse;
   const { id } = await params;
   if (!uuidSchema.safeParse(id).success) {
     return NextResponse.json({ error: 'Demande introuvable.' }, { status: 404 });
@@ -81,4 +83,32 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   if (data !== true) return NextResponse.json({ error: 'Demande introuvable.' }, { status: 404 });
 
   return NextResponse.json({ ok: true });
+}
+
+export async function DELETE(request: Request, { params }: RouteContext) {
+  const originResponse = acquisitionMutationOriginResponse(request);
+  if (originResponse) return originResponse;
+  const { id } = await params;
+  if (!uuidSchema.safeParse(id).success) {
+    return NextResponse.json({ error: 'Demande introuvable.' }, { status: 404 });
+  }
+
+  try {
+    const { supabase, response } = await requireAcquisitionAdmin();
+    if (response) return response;
+    if (!supabase) return NextResponse.json({ error: 'Service indisponible.' }, { status: 503 });
+
+    const { data, error } = await supabase
+      .from('service_requests')
+      .delete()
+      .eq('id', id)
+      .select('id')
+      .maybeSingle();
+    if (error) return NextResponse.json({ error: 'Impossible de supprimer cette demande. Réessayez.' }, { status: 503 });
+    if (!data) return NextResponse.json({ error: 'Demande introuvable.' }, { status: 404 });
+
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: 'La connexion a été interrompue. Réessayez.' }, { status: 503 });
+  }
 }

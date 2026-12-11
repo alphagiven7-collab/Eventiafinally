@@ -11,6 +11,8 @@ const requestBodyLimit = 24 * 1024;
 const searchSchema = z.object({
   status: z.enum(['new', 'contacted', 'discussion', 'accepted', 'lost']).optional(),
   assignees: z.enum(['1']).optional(),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 
 export async function GET(request: Request) {
@@ -18,6 +20,8 @@ export async function GET(request: Request) {
   const parsedQuery = searchSchema.safeParse({
     status: url.searchParams.get('status') || undefined,
     assignees: url.searchParams.get('assignees') || undefined,
+    page: url.searchParams.get('page') || undefined,
+    pageSize: url.searchParams.get('pageSize') || undefined,
   });
   if (!parsedQuery.success) {
     return NextResponse.json({ error: 'Filtres invalides.' }, { status: 400 });
@@ -38,16 +42,19 @@ export async function GET(request: Request) {
     return NextResponse.json({ assignees: data || [] });
   }
 
+  const { page, pageSize } = parsedQuery.data;
+  const first = (page - 1) * pageSize;
   let query = supabase
     .from('service_requests')
-    .select('id, lead_id, mode, brief, price_version, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional, commercial_status, production_status, payment_status, assigned_to, follow_up_at, submitted_at, lead:acquisition_leads!service_requests_lead_id_fkey(full_name, phone, phone_e164)')
+    .select('id, lead_id, mode, brief, price_version, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional, commercial_status, production_status, payment_status, assigned_to, follow_up_at, submitted_at, lead:acquisition_leads!service_requests_lead_id_fkey(full_name, phone, phone_e164)', { count: 'exact' })
     .order('submitted_at', { ascending: false })
-    .limit(100);
+    .order('id', { ascending: false })
+    .range(first, first + pageSize - 1);
   if (parsedQuery.data.status) query = query.eq('commercial_status', parsedQuery.data.status);
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
   if (error) return NextResponse.json({ error: 'Impossible de charger les demandes.' }, { status: 503 });
-  return NextResponse.json({ requests: data || [] });
+  return NextResponse.json({ requests: data || [], total: count || 0, page, pageSize });
 }
 
 export async function POST(request: Request) {

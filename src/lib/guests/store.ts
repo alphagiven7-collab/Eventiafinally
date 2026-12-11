@@ -2,6 +2,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { freeGuestLimitMessage, guestCapacity } from '@/constants/pricing';
 import { isUuid } from '@/lib/events/store';
 import { Guest, GuestFamilySide, GuestStatus } from '@/types';
+import { guestRsvpParameters, type GuestRsvpInput } from './rsvp-request';
 
 type GuestRow = {
   id: string;
@@ -406,15 +407,15 @@ export async function checkInGuest(
 
 export async function submitGuestRsvp(
   client: SupabaseClient,
-  input: { token: string; status: 'confirmed' | 'declined'; adults?: number; children?: number; message?: string },
+  input: GuestRsvpInput,
 ): Promise<{ name?: string; status?: string; error?: string }> {
-  const { data, error } = await client.rpc('submit_guest_rsvp', {
-    p_token: input.token,
-    p_status: input.status,
-    p_adults: input.adults ?? 1,
-    p_children: input.children ?? 0,
-    p_message: input.message ?? null,
-  });
+  const household = input.adults === undefined || input.children === undefined
+    ? await lookupGuestByToken(client, input.token)
+    : null;
+  if ((input.adults === undefined || input.children === undefined) && !household) {
+    return { error: 'Ce lien personnel n’est plus disponible. Vérifiez votre invitation.' };
+  }
+  const { data, error } = await client.rpc('submit_guest_rsvp', guestRsvpParameters(input, household));
 
   if (error) return { error: explainGuestError(error.message) };
   const row = Array.isArray(data) ? data[0] : data;

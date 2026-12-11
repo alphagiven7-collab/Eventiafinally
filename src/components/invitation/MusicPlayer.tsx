@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { EventWithSettings } from '@/types';
 import { getEventIdentity } from '@/constants/design-language';
 
@@ -10,9 +10,13 @@ interface MusicPlayerProps {
 
 export default function MusicPlayer({ event }: MusicPlayerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
-  const [volume, setVolume] = useState(event.ambiance?.volume || 0.35);
+  const [volume, setVolume] = useState(event.ambiance?.volume ?? 0.35);
   const audioRef = useRef<HTMLAudioElement>(null);
   const identity = getEventIdentity(event.type);
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = volume;
+  }, [volume]);
 
   if (!event.ambiance?.musicUrl) return null;
 
@@ -39,7 +43,7 @@ export default function MusicPlayer({ event }: MusicPlayerProps) {
               key={i}
               className="w-1.5 rounded-full transition-all duration-300"
               style={{
-                height: isPlaying ? `${Math.random() * 100}%` : '20%',
+                height: isPlaying ? `${45 + (i * 37) % 55}%` : '20%',
                 background: `linear-gradient(to top, ${identity.palette.primary}, ${identity.palette.accent})`,
                 animation: isPlaying ? 'pulse 0.5s ease-in-out infinite' : 'none',
                 animationDelay: `${i * 0.05}s`,

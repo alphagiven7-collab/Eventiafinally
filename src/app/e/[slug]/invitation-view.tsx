@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
+import Link from 'next/link';
 import InvitationExperience from '@/components/invitation/InvitationExperience';
 import { getEventBySlug } from '@/data/events';
 import { EventWithSettings, GuestStatus } from '@/types';
@@ -9,7 +10,14 @@ import { createClient } from '@/lib/supabase/client';
 import { fetchInvitationBySlug, fetchInvitationStamp } from '@/lib/events/store';
 import { lookupGuestByToken, PublicGuest } from '@/lib/guests/store';
 import { readOfflineInvitation } from '@/lib/invitation/offline';
+import { readGuestEntryForInvitation } from '@/lib/pwa/install-prompt';
+import { invitationEntryToRestore } from '@/lib/pwa/guest-entry';
 import { Heart, Home } from 'lucide-react';
+
+function subscribeToLocation(onChange: () => void) {
+  window.addEventListener('popstate', onChange);
+  return () => window.removeEventListener('popstate', onChange);
+}
 
 export default function InvitationView({
   slug,
@@ -25,11 +33,23 @@ export default function InvitationView({
   const [resolvedGuest, setResolvedGuest] = useState<PublicGuest | null>(null);
   const [liveStatus, setLiveStatus] = useState<GuestStatus | null>(null);
   const [rsvpNotice, setRsvpNotice] = useState('');
-  const [offlineGuest, setOfflineGuest] = useState<{ name?: string; table?: string; status?: GuestStatus } | null>(null);
+  const [offlineGuest, setOfflineGuest] = useState<{ name?: string; table?: string; status?: GuestStatus; adults?: number; children?: number } | null>(null);
   const [usingOffline, setUsingOffline] = useState(false);
   const [offlineNote, setOfflineNote] = useState('');
-  const [linkGuestName, setLinkGuestName] = useState('');
+  const linkGuestName = useSyncExternalStore(
+    subscribeToLocation,
+    () => new URLSearchParams(window.location.search).get('guest')?.trim() || '',
+    () => '',
+  );
   const trackedSlug = useRef('');
+
+  useEffect(() => {
+    const entry = invitationEntryToRestore(
+      window.location.pathname + window.location.search,
+      readGuestEntryForInvitation(slug),
+    );
+    if (entry) window.location.replace(entry);
+  }, [slug]);
 
   useEffect(() => {
     if (trackedSlug.current === slug) return;
@@ -62,7 +82,10 @@ export default function InvitationView({
         if (saved && !cancelled) {
           setEvent(saved.event);
           setUsingOffline(true);
-          setOfflineGuest({ name: saved.guestName, table: saved.guestTable, status: saved.guestStatus });
+          setOfflineGuest({
+            name: saved.guestName, table: saved.guestTable, status: saved.guestStatus,
+            adults: saved.guestAdults, children: saved.guestChildren,
+          });
           setLoading(false);
           return;
         }
@@ -126,11 +149,6 @@ export default function InvitationView({
     return () => { cancelled = true; };
   }, [slug, initialEvent, initialMediaDeferred]);
 
-  useEffect(() => {
-    const name = new URLSearchParams(window.location.search).get('guest')?.trim() || '';
-    if (name) setLinkGuestName(name);
-  }, [slug]);
-
   // Le lien personnel est vérifié sur le serveur, pas dans ce navigateur.
   useEffect(() => {
     if (typeof window === 'undefined' || !isSupabaseReady()) return;
@@ -177,9 +195,9 @@ export default function InvitationView({
           <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
             Cette invitation n’est plus accessible. L’admin peut la rendre à nouveau disponible.
           </p>
-          <a href="/" className="mt-4 inline-flex min-h-12 items-center justify-center rounded-xl bg-violet-600 px-4 text-sm font-bold text-white">
+          <Link href="/" className="mt-4 inline-flex min-h-12 items-center justify-center rounded-xl bg-violet-600 px-4 text-sm font-bold text-white">
             Retour à Eventia
-          </a>
+          </Link>
         </div>
       </div>
     );
@@ -196,10 +214,10 @@ export default function InvitationView({
           <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
             {offlineNote || `Désolé, l'invitation "${slug}" n'existe pas.`}
           </p>
-          <a href="/" className="inline-flex items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white py-3 px-6 rounded-xl text-sm font-semibold transition">
+          <Link href="/" className="inline-flex items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white py-3 px-6 rounded-xl text-sm font-semibold transition">
             <Home className="w-4 h-4" />
-            <span>Retour à l'accueil</span>
-          </a>
+            <span>Retour à l’accueil</span>
+          </Link>
         </div>
       </div>
     );
@@ -225,6 +243,8 @@ export default function InvitationView({
         guestToken={matchedGuest?.token}
         guestStatus={shownStatus}
         guestTable={matchedGuest?.table_number || offlineGuest?.table}
+        guestAdults={matchedGuest?.adults ?? offlineGuest?.adults}
+        guestChildren={matchedGuest?.children ?? offlineGuest?.children}
         onRsvp={(result) => {
           if (result.error) {
             setLiveStatus(null);

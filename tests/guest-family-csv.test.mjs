@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseGuestCsv } from '../src/lib/guests/csv.ts';
+import { registerHooks } from 'node:module';
 import { duplicateIdsToRemove } from '../src/lib/guests/seating.ts';
+
+// The app bundler resolves this extensionless import; native Node needs its suffix.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === './seating' && context.parentURL?.endsWith('/guests/csv.ts')) {
+      return nextResolve('./seating.ts', context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+const { parseGuestCsv } = await import('../src/lib/guests/csv.ts');
 
 test('CSV import assigns guests to the bride or groom family', () => {
   const result = parseGuestCsv(

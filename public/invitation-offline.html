@@ -28,6 +28,7 @@
     (function () {
       var status = document.getElementById('offline-shell-status');
       var host = document.getElementById('offline-host');
+      var activeRecord = null;
 
       function setStatus(text) {
         status.textContent = text;
@@ -62,6 +63,7 @@
           return;
         }
         document.title = (record.event && record.event.title) ? record.event.title + ' | Eventia' : 'Invitation | Eventia';
+        activeRecord = record;
         var shadow = host.attachShadow({ mode: 'open' });
         var style = document.createElement('style');
         style.textContent = record.viewCss || '';
@@ -95,6 +97,8 @@
             token: token,
             slug: slug,
             status: button.id === 'decline-presence-btn' ? 'declined' : 'confirmed',
+            adults: activeRecord && activeRecord.guestAdults,
+            children: activeRecord && activeRecord.guestChildren,
             message: '',
             at: Date.now()
           }));
@@ -130,7 +134,21 @@
       });
 
       var slug = slugFromLocation();
-      var token = new URLSearchParams(location.search).get('token') || '';
+      var params = new URLSearchParams(location.search);
+      var token = params.get('token') || '';
+      if (slug && !token && params.get('source') === 'pwa') {
+        try {
+          var savedPath = localStorage.getItem('eventia-guest-entry:' + slug)
+            || localStorage.getItem('eventia-guest-entry') || '';
+          var personal = new URL(savedPath, location.origin);
+          if (savedPath.indexOf('/e/') === 0 && personal.origin === location.origin
+            && personal.pathname.replace(/\/$/, '') === location.pathname.replace(/\/$/, '')
+            && personal.searchParams.get('token')) {
+            location.replace(personal.pathname + personal.search);
+            return;
+          }
+        } catch (error) { /* La copie générale reste accessible sans stockage. */ }
+      }
       var key = token ? slug + '::' + token : slug;
       if (!slug) {
         setStatus('Cette invitation doit encore être enregistrée pendant que vous êtes en ligne.');

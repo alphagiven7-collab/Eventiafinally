@@ -42,7 +42,7 @@ export default function CountdownTimer({ targetDate }: CountdownTimerProps) {
           Le mariage a eu lieu
         </p>
         <p className="text-gray-600 font-sans">
-          Merci d'avoir participé !
+          Merci d’avoir participé !
         </p>
       </div>
     );

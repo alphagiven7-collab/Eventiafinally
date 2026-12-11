@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { EventWithSettings } from '@/types';
 import { getEventIdentity } from '@/constants/design-language';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -13,10 +13,11 @@ export default function PhotoGallery({ event }: PhotoGalleryProps) {
   const identity = getEventIdentity(event.type);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
-  const observerRef = useRef<IntersectionObserver | null>(null);
+  const galleryRef = useRef<HTMLElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // Récupérer les photos : bestPhotos d'abord, puis fallback Unsplash
-  const photos: string[] =
+  const photos: string[] = useMemo(() =>
     event.bestPhotos && event.bestPhotos.length > 0
       ? event.bestPhotos
       : event.sections?.gallery !== false
@@ -28,12 +29,9 @@ export default function PhotoGallery({ event }: PhotoGalleryProps) {
             'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?w=600&q=80',
             'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=600&q=80',
           ].filter(Boolean)
-        : [];
-
-  if (photos.length === 0) return null;
-
-  // Défilement horizontal fluide
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
+        : [],
+    [event.bestPhotos, event.sections?.gallery, event.branding?.welcomeImage, event.branding?.heroImage],
+  );
 
   const scroll = (direction: 'left' | 'right') => {
     if (!scrollContainerRef.current) return;
@@ -43,7 +41,7 @@ export default function PhotoGallery({ event }: PhotoGalleryProps) {
 
   // Intersection Observer pour animations au scroll
   useEffect(() => {
-    observerRef.current = new IntersectionObserver(
+    const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
@@ -54,16 +52,14 @@ export default function PhotoGallery({ event }: PhotoGalleryProps) {
       },
       { threshold: 0.2 }
     );
+    galleryRef.current?.querySelectorAll('[data-index]').forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, [photos]);
 
-    return () => observerRef.current?.disconnect();
-  }, []);
-
-  const observeElement = (el: Element | null) => {
-    if (el && observerRef.current) observerRef.current.observe(el);
-  };
+  if (photos.length === 0) return null;
 
   return (
-    <section className="px-4 mt-6">
+    <section ref={galleryRef} className="px-4 mt-6">
       {/* En-tête de section */}
       <div className="text-center mb-4">
         <h3
@@ -81,7 +77,6 @@ export default function PhotoGallery({ event }: PhotoGalleryProps) {
           <button
             key={index}
             data-index={index}
-            ref={observeElement}
             onClick={() => setSelectedIndex(index)}
             className={`relative aspect-[3/4] rounded-2xl overflow-hidden shadow-md transition-all duration-700 cursor-pointer ${
               visibleItems.has(index)
@@ -145,7 +140,7 @@ export default function PhotoGallery({ event }: PhotoGalleryProps) {
 
       {/* Indice tactile */}
       <p className="text-[10px] text-center mt-2 mb-4" style={{ color: identity.palette.textMuted }}>
-        Touchez une photo pour l'agrandir
+        Touchez une photo pour l’agrandir
       </p>
 
       {/* Lightbox plein écran — immersive */}

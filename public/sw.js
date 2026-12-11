@@ -28,7 +28,8 @@ self.addEventListener('activate', (event) => {
         const requests = await cache.keys();
         await Promise.all(requests.map((request) => {
           const path = new URL(request.url).pathname;
-          if (path !== SHELL_URL && path !== '/eventia-guest-entry') return cache.delete(request);
+          if (path !== SHELL_URL && path !== '/eventia-guest-entry'
+            && !path.startsWith('/eventia-guest-entry/')) return cache.delete(request);
           return Promise.resolve(false);
         }));
       })
@@ -52,6 +53,19 @@ self.addEventListener('fetch', (event) => {
   if (!startNavigation && !invitationNavigation) return;
 
   event.respondWith((async () => {
+    if (invitationNavigation && url.searchParams.get('source') === 'pwa' && !url.searchParams.has('token')) {
+      const cache = await caches.open(SHELL_CACHE);
+      const slug = url.pathname.split('/')[2];
+      const saved = await cache.match(`/eventia-guest-entry/${slug}`)
+        || await cache.match('/eventia-guest-entry');
+      const path = saved ? (await saved.text()).trim() : '';
+      if (path.startsWith('/e/')) {
+        const personal = new URL(path, self.location.origin);
+        if (personal.origin === url.origin
+          && personal.pathname.replace(/\/$/, '') === url.pathname.replace(/\/$/, '')
+          && personal.searchParams.get('token')) return Response.redirect(personal.href, 302);
+      }
+    }
     if (startNavigation) {
       if (self.navigator.onLine === false) return guestStartResponse();
       try {

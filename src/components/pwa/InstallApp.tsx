@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   captureInstallClick,
   ensureInstallPromptListener,
@@ -12,23 +12,37 @@ import {
 
 const INSTALL_CARD_KEY = 'eventia-hide-install-card';
 
+function subscribeToInstallState(onChange: () => void) {
+  const displayMode = window.matchMedia('(display-mode: standalone)');
+  displayMode.addEventListener('change', onChange);
+  window.addEventListener('appinstalled', onChange);
+  window.addEventListener('storage', onChange);
+  return () => {
+    displayMode.removeEventListener('change', onChange);
+    window.removeEventListener('appinstalled', onChange);
+    window.removeEventListener('storage', onChange);
+  };
+}
+
+function installationCardDismissed() {
+  try {
+    return localStorage.getItem(INSTALL_CARD_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export default function InstallApp() {
-  const [standalone, setStandalone] = useState(true);
-  const [ios, setIos] = useState(false);
+  const standalone = useSyncExternalStore(subscribeToInstallState, isStandalonePwa, () => true);
+  const ios = useSyncExternalStore(subscribeToInstallState, isIosDevice, () => false);
+  const storedDismissed = useSyncExternalStore(subscribeToInstallState, installationCardDismissed, () => false);
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     ensureInstallPromptListener();
-    setStandalone(isStandalonePwa());
-    setIos(isIosDevice());
-    try {
-      setDismissed(localStorage.getItem(INSTALL_CARD_KEY) === '1');
-    } catch {
-      setDismissed(false);
-    }
   }, []);
 
-  if (standalone || dismissed) return null;
+  if (standalone || dismissed || storedDismissed) return null;
 
   const dismiss = () => {
     setDismissed(true);

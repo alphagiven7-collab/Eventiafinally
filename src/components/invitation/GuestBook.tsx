@@ -19,7 +19,7 @@ export default function GuestBook({ event }: GuestBookProps) {
         style={{ backgroundColor: identity.palette.surface, borderColor: identity.palette.border }}
       >
         <h3 className={`${identity.typography.headingClass} ${identity.typography.headingWeight} text-xl md:text-2xl text-center mb-2`} style={{ color: identity.palette.text }}>
-          Livre d'or
+          Livre d’or
         </h3>
         <p className="text-sm text-center mb-5 font-sans" style={{ color: identity.palette.textMuted }}>
           Laissez un message

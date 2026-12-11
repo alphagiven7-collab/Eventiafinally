@@ -15,6 +15,8 @@ export type OfflineInvitation = {
   guestName?: string;
   guestTable?: string;
   guestStatus?: GuestStatus;
+  guestAdults?: number;
+  guestChildren?: number;
   event: EventWithSettings;
   savedAt: string;
   updatedAt: string;
@@ -82,6 +84,8 @@ export async function saveOfflineInvitation(input: {
   guestName?: string;
   guestTable?: string;
   guestStatus?: GuestStatus;
+  guestAdults?: number;
+  guestChildren?: number;
 }): Promise<OfflineInvitation> {
   const event = publicEvent(input.event);
   const cover = await shrinkToDataUrl(event.cover_image || event.heroImage || event.branding?.heroImage || '');
@@ -113,6 +117,8 @@ export async function saveOfflineInvitation(input: {
     guestName: input.guestName?.trim() || undefined,
     guestTable: input.guestTable?.trim() || undefined,
     guestStatus: input.guestStatus,
+    guestAdults: input.guestAdults,
+    guestChildren: input.guestChildren,
     event,
     savedAt: new Date().toISOString(),
     updatedAt: event.updated_at || new Date().toISOString(),

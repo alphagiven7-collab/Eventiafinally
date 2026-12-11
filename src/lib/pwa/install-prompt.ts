@@ -1,3 +1,5 @@
+import { invitationEntrySlug, invitationEntryToRestore } from './guest-entry';
+
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -71,9 +73,11 @@ const ENTRY_CACHE = 'eventia-v2-shell';
 const ENTRY_URL = '/eventia-guest-entry';
 
 export function rememberGuestEntry(path: string): void {
-  if (!path.startsWith('/e/')) return;
+  const slug = invitationEntrySlug(path);
+  if (!slug) return;
   try {
     localStorage.setItem(GUEST_ENTRY, path);
+    localStorage.setItem(`${GUEST_ENTRY}:${slug}`, path);
   } catch {
     /* le lien reste dans l’invitation enregistrée */
   }
@@ -84,6 +88,19 @@ export async function rememberGuestEntryOffline(path: string): Promise<void> {
   if (!path.startsWith('/e/') || typeof caches === 'undefined') return;
   const cache = await caches.open(ENTRY_CACHE);
   await cache.put(ENTRY_URL, new Response(path, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }));
+  const slug = invitationEntrySlug(path);
+  if (slug) await cache.put(`${ENTRY_URL}/${encodeURIComponent(slug)}`, new Response(path, {
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  }));
+}
+
+export function readGuestEntryForInvitation(slug: string): string {
+  try {
+    const saved = localStorage.getItem(`${GUEST_ENTRY}:${slug}`) || readGuestEntry();
+    return invitationEntryToRestore(`/e/${encodeURIComponent(slug)}?source=pwa`, saved) || '';
+  } catch {
+    return '';
+  }
 }
 
 export function readGuestEntry(): string {

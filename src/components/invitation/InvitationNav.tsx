@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { EventWithSettings } from '@/types';
 import { useTheme } from 'next-themes';
 import RsvpModal from './RsvpModal';
@@ -10,13 +10,13 @@ interface InvitationNavProps {
   guestName?: string;
 }
 
-export default function InvitationNav({ event, guestName }: InvitationNavProps) {
+const subscribeToHydration = () => () => {};
+
+export default function InvitationNav({ event }: InvitationNavProps) {
   const { resolvedTheme, setTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [showRsvpModal, setShowRsvpModal] = useState(false);
-
-  useEffect(() => { setMounted(true); }, []);
 
   const toggleTheme = () => {
     setTheme(isDark ? 'light' : 'dark');

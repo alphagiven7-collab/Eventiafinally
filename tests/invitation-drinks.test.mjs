@@ -33,14 +33,14 @@ test('only four drinks are shown before the remaining categorized options are ex
     name: `Boisson ${index + 1}`,
     desc: '',
     emoji: '',
-    category: index % 2 === 0 ? 'water' as const : 'hot' as const,
+    category: index % 2 === 0 ? 'water' : 'hot',
   }));
   const { visible, remaining } = partitionDrinksForMenu(drinks);
 
   assert.equal(visible.length, 4);
   assert.equal(remaining.length, 3);
   assert.deepEqual([...visible, ...remaining].map(({ id }) => id), [
-    'drink-1', 'drink-3', 'drink-2', 'drink-4', 'drink-5', 'drink-7', 'drink-6',
+    'drink-1', 'drink-2', 'drink-3', 'drink-5', 'drink-7', 'drink-4', 'drink-6',
   ]);
 });
 

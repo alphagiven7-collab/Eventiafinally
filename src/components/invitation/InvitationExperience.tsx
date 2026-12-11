@@ -43,6 +43,8 @@ export default function InvitationExperience({
   guestToken,
   guestStatus,
   guestTable,
+  guestAdults,
+  guestChildren,
   rememberAnswer = true,
   onRsvp,
 }: {
@@ -51,6 +53,8 @@ export default function InvitationExperience({
   guestToken?: string;
   guestStatus?: GuestStatus;
   guestTable?: string;
+  guestAdults?: number;
+  guestChildren?: number;
   rememberAnswer?: boolean;
   onRsvp?: (result: { status: 'confirmed' | 'declined'; error?: string; notice?: string }) => void;
 }) {
@@ -81,7 +85,7 @@ export default function InvitationExperience({
     const detachGallery = initGallery(root);
     const detachDrinks = initDrinkMenu(root, event, guestToken);
     const detachMusic = initMusic(root, event);
-    const detachRsvp = initRsvp(root, event, guestToken, guestStatus, rememberAnswer, onRsvpRef);
+    const detachRsvp = initRsvp(root, event, guestToken, guestStatus, rememberAnswer, onRsvpRef, guestAdults, guestChildren);
     const printBtn = root.querySelector('#print-invitation-btn');
     let pdfBusy = false;
     const onPdf = async () => {
@@ -158,6 +162,8 @@ export default function InvitationExperience({
           guestName: tokenForOffline ? (guestName || shownName) : undefined,
           guestTable: tokenForOffline ? (guestTable || tableText) : undefined,
           guestStatus: tokenForOffline && (guestStatus === 'confirmed' || guestStatus === 'declined') ? guestStatus : undefined,
+          guestAdults: tokenForOffline ? guestAdults : undefined,
+          guestChildren: tokenForOffline ? guestChildren : undefined,
         });
         const clone = root.cloneNode(true) as HTMLElement;
         clone.querySelectorAll('.invite-sheet').forEach((sheet) => sheet.setAttribute('data-envelope', 'open'));
@@ -216,7 +222,7 @@ export default function InvitationExperience({
       detachGuestbook();
       shadow.replaceChildren();
     };
-  }, [event, guestName, guestToken, guestStatus, guestTable, rememberAnswer]);
+  }, [event, guestName, guestToken, guestStatus, guestTable, guestAdults, guestChildren, rememberAnswer]);
 
   const fallbackHero = coverPhotoOf(event);
   const fallbackText = heroTextOf(event.heroText);
@@ -340,11 +346,6 @@ function hydrateEventData(root: HTMLElement, event: EventWithSettings, guestName
     const el = $(sel) as HTMLImageElement | null;
     if (el && src) el.src = src;
   };
-  const setHref = (sel: string, href: string) => {
-    const el = $(sel) as HTMLAnchorElement | null;
-    if (el && href) el.href = href;
-  };
-
   const primaryColor = cssColor(event.branding?.primaryColor, '#5b21b6');
   const accentColor = cssColor(event.branding?.accentColor, '#2563eb');
   const rsvpColor = cssColor(event.rsvpButtonColor || accentColor, '#7c3aed');
@@ -1260,6 +1261,8 @@ function initRsvp(
   guestStatus?: GuestStatus,
   rememberAnswer = true,
   onRsvpRef?: { current?: (result: { status: 'confirmed' | 'declined'; error?: string; notice?: string }) => void },
+  guestAdults?: number,
+  guestChildren?: number,
 ) {
   const slug = event.slug;
   const responsesClosed = dayHasPassed(event.rsvpDeadline) || dayHasPassed(event.event_date);
@@ -1372,6 +1375,8 @@ function initRsvp(
       const pending = {
         token,
         status,
+        adults: guestAdults,
+        children: guestChildren,
         message: (root.querySelector('#guest-message') as HTMLTextAreaElement | null)?.value.trim() || '',
         drinks: rememberedDrinks(slug),
         slug,
@@ -1402,7 +1407,7 @@ function initRsvp(
     try {
       if (token && isSupabaseReady()) {
         const result = await Promise.race([
-          submitGuestRsvp(createClient(), { token, status, message }),
+          submitGuestRsvp(createClient(), { token, status, message, adults: guestAdults, children: guestChildren }),
           new Promise<{ error: string }>((resolve) => {
             window.setTimeout(() => resolve({ error: 'La connexion est lente. Réessayez.' }), 12000);
           }),
@@ -1471,9 +1476,12 @@ function initRsvp(
     const raw = localStorage.getItem('eventia-rsvp-pending');
     if (!raw) return;
     try {
-      const pending = JSON.parse(raw) as { token?: string; status?: 'confirmed' | 'declined'; message?: string; drinks?: string[] | null; slug?: string };
+      const pending = JSON.parse(raw) as { token?: string; status?: 'confirmed' | 'declined'; adults?: number; children?: number; message?: string; drinks?: string[] | null; slug?: string };
       if (pending.slug !== slug || pending.token !== token || (pending.status !== 'confirmed' && pending.status !== 'declined')) return;
-      const result = await submitGuestRsvp(createClient(), { token, status: pending.status, message: pending.message || undefined });
+      const result = await submitGuestRsvp(createClient(), {
+        token, status: pending.status, message: pending.message || undefined,
+        adults: pending.adults, children: pending.children,
+      });
       if (result.error) return;
       if (pending.drinks) void saveGuestDrinks(createClient(), { token, drinks: pending.drinks });
       localStorage.removeItem('eventia-rsvp-pending');
@@ -3261,6 +3269,23 @@ function getOriginalCSS(): string {
       color: #3f2e22 !important;
     }
     .invitation-experience-root.dark-mode-applied[data-template="fairepart"] .inv-text-muted {
+      color: #6d5848 !important;
+    }
+    .invitation-experience-root.dark-mode-applied:not([data-template="fairepart"]) .gps-card {
+      background: #111827 !important;
+      border-color: rgba(148, 163, 184, 0.3) !important;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    }
+    .invitation-experience-root.dark-mode-applied:not([data-template="fairepart"]) .gps-kicker {
+      color: #c4b5fd !important;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+    }
+    .invitation-experience-root.dark-mode-applied:not([data-template="fairepart"]) .gps-place {
+      color: #f8fafc !important;
+      font-weight: 600;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+    }
+    .invitation-experience-root.dark-mode-applied[data-template="fairepart"] .gps-kicker {
       color: #6d5848 !important;
     }
 

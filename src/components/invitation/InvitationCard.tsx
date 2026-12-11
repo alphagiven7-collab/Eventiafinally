@@ -196,7 +196,7 @@ export default function InvitationCard({ event, guestName }: InvitationCardProps
                   lineHeight: 1.68,
                 }}
               >
-                C'est avec une grande joie que{' '}
+                C’est avec une grande joie que{' '}
                 <strong className="text-gray-900 font-semibold">
                   {event.coupleLeft || event.title} et {event.coupleRight || ''}
                 </strong>{' '}

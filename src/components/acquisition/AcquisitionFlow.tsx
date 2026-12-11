@@ -555,25 +555,21 @@ export default function AcquisitionFlow() {
     >
       <main className="h-full overflow-y-auto overscroll-contain px-5 pb-36 pt-6 sm:px-8 sm:pt-10">
         <div className="mx-auto w-full max-w-xl">
-          <div className="mb-6 flex items-center justify-between border-b border-violet-900/70 pb-4">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-violet-300">Demande de conception</p>
-              <p className="mt-1 text-xs text-gray-400">Eventia · invitations numériques</p>
+          {stage !== 'contact' && (
+            <div className="mb-6 flex items-center justify-between border-b border-violet-900/70 pb-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-violet-300">Demande de conception</p>
+                <p className="mt-1 text-xs text-gray-400">Eventia · invitations numériques</p>
+              </div>
+              {reference && <span className="rounded-full bg-violet-950 px-3 py-1 text-xs font-semibold text-violet-200">{reference}</span>}
             </div>
-            {reference && <span className="rounded-full bg-violet-950 px-3 py-1 text-xs font-semibold text-violet-200">{reference}</span>}
-          </div>
+          )}
 
           {stage === 'contact' && (
             <form id="acquisition-contact" onSubmit={(event) => { event.preventDefault(); void submitContact(); }} aria-describedby="contact-purpose">
-              <div className="mb-5 flex items-center justify-between overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
-                <p className="max-w-[190px] text-sm font-semibold leading-relaxed text-violet-100">On vous accompagne, un pas à la fois.</p>
-                <StoryArt name="welcome" alt="" className="h-20 w-24 object-contain" />
-              </div>
-              <p className="text-xs font-bold uppercase tracking-wider text-violet-300">Évaluation de votre événement</p>
-              <h1 className="mt-2 text-3xl font-extrabold leading-tight">Voyons ce qui est prêt et ce qu’il reste à organiser.</h1>
-              <p className="mt-3 text-sm leading-relaxed text-gray-300">Quelques questions pour repérer vos priorités et estimer vos invitations numériques. Votre demande est enregistrée dès cette étape.</p>
+              <h1 className="text-2xl font-extrabold leading-tight">Votre demande</h1>
               {reference && <p className="mt-3 text-sm text-violet-200">Votre évaluation a été retrouvée. Ressaisissez vos coordonnées pour la reprendre.</p>}
-              <label className="mt-7 block text-sm font-semibold">
+              <label className="mt-5 block text-sm font-semibold">
                 Votre nom
                 <input
                   autoComplete="name"
@@ -585,7 +581,7 @@ export default function AcquisitionFlow() {
                   className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
                 />
               </label>
-              <label className="mt-5 block text-sm font-semibold">
+              <label className="mt-4 block text-sm font-semibold">
                 Votre numéro WhatsApp
                 <input
                   type="tel"

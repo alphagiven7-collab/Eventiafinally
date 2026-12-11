@@ -5,13 +5,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuthActions } from '@/providers/auth-provider';
 import { safeNextPath } from '@/lib/auth/redirect';
-import { Mail, Lock, User, ArrowRight } from 'lucide-react';
+import { Mail, Lock, User, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { AuthFrame } from '@/components/auth/AuthFrame';
 
 function RegisterForm() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
@@ -29,9 +30,16 @@ function RegisterForm() {
     setLoading(true);
     setError('');
     setInfo('');
-    const result = await signup(email, password, name);
+    const result = await signup(email, password, name, nextPath);
     if (result?.error) {
       setError(result.error);
+      setLoading(false);
+      return;
+    }
+    if (result.needsConfirmation) {
+      setInfo('Consultez votre boîte mail pour confirmer votre inscription avant de vous connecter.');
+      setPassword('');
+      setShowPassword(false);
       setLoading(false);
       return;
     }
@@ -50,7 +58,7 @@ function RegisterForm() {
   };
 
   return (
-    <AuthFrame title="Créer un compte" text="Votre tableau de bord s’ouvre juste après." art="welcome">
+    <AuthFrame title="Créer un compte" text="Créez votre compte pour préparer et gérer vos invitations." art="welcome">
         <div>
           {/* Google Sign-Up */}
           <button
@@ -65,7 +73,7 @@ function RegisterForm() {
               <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
               <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
             </svg>
-            S'inscrire avec Google
+            S’inscrire avec Google
           </button>
 
           <div className="relative my-6">
@@ -80,33 +88,43 @@ function RegisterForm() {
               </div>
             )}
             {info && (
-              <div className="p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl">
+              <div role="status" className="p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl">
                 <p className="text-sm text-amber-800 dark:text-amber-200">{info}</p>
               </div>
             )}
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Nom complet</label>
+              <label htmlFor="register-name" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Nom complet</label>
               <div className="relative">
                 <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input type="text" value={name} onChange={(e) => setName(e.target.value)} required
+                <input id="register-name" name="name" autoComplete="name" type="text" value={name} onChange={(e) => setName(e.target.value)} required
                   placeholder="Votre nom" className="w-full pl-11 pr-4 py-3.5 border border-gray-200 dark:border-gray-700 rounded-2xl bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-amber-400 outline-none transition" />
               </div>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Email</label>
+              <label htmlFor="register-email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Email</label>
               <div className="relative">
                 <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required
+                <input id="register-email" name="email" autoComplete="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required
                   placeholder="vous@exemple.com" className="w-full pl-11 pr-4 py-3.5 border border-gray-200 dark:border-gray-700 rounded-2xl bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-amber-400 outline-none transition" />
               </div>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Mot de passe</label>
+              <label htmlFor="register-password" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Mot de passe</label>
               <div className="relative">
                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required
-                  placeholder="••••••••" className="w-full pl-11 pr-4 py-3.5 border border-gray-200 dark:border-gray-700 rounded-2xl bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-amber-400 outline-none transition" />
+                <input id="register-password" name="password" autoComplete="new-password" minLength={8} type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} required
+                  placeholder="••••••••" className="w-full pl-11 pr-14 py-3.5 border border-gray-200 dark:border-gray-700 rounded-2xl bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-amber-400 outline-none transition" />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                  aria-pressed={showPassword}
+                  aria-controls="register-password"
+                  className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-gray-500 hover:text-violet-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-gray-400 dark:hover:text-violet-300"
+                >
+                  {showPassword ? <EyeOff aria-hidden="true" className="h-5 w-5" /> : <Eye aria-hidden="true" className="h-5 w-5" />}
+                </button>
               </div>
             </div>
 

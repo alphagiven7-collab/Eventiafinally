@@ -16,7 +16,7 @@ export default function ProtectedRoute({
   children,
   requireAdmin = false,
 }: ProtectedRouteProps) {
-  const [status, setStatus] = useState<'checking' | 'allowed' | 'blocked'>('checking');
+  const [verification, setVerification] = useState<{ userId: string; retry: number; allowed: boolean } | null>(null);
   const [retry, setRetry] = useState(0);
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
@@ -29,15 +29,7 @@ export default function ProtectedRoute({
       return;
     }
 
-    if (!requireAdmin) {
-      setStatus('allowed');
-      return;
-    }
-
-    if (!isSupabaseReady()) {
-      setStatus('blocked');
-      return;
-    }
+    if (!requireAdmin || !isSupabaseReady()) return;
 
     let cancelled = false;
     const supabase = createClient();
@@ -46,15 +38,24 @@ export default function ProtectedRoute({
       .select('role')
       .eq('id', user.id)
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (cancelled) return;
-        setStatus(data?.role === 'super_admin' ? 'allowed' : 'blocked');
+        setVerification({ userId: user.id, retry, allowed: !error && data?.role === 'super_admin' });
+      }, () => {
+        if (!cancelled) setVerification({ userId: user.id, retry, allowed: false });
       });
 
     return () => {
       cancelled = true;
     };
   }, [user, router, requireAdmin, authLoading, retry]);
+
+  const status = authLoading || !user ? 'checking'
+    : !requireAdmin ? 'allowed'
+    : !isSupabaseReady() ? 'blocked'
+    : verification?.userId === user.id && verification.retry === retry
+      ? verification.allowed ? 'allowed' : 'blocked'
+      : 'checking';
 
   if (authLoading || status === 'checking') {
     return (
@@ -69,7 +70,6 @@ export default function ProtectedRoute({
       <AdminAccess
         email={user?.email}
         onRetry={() => {
-          setStatus('checking');
           setRetry((count) => count + 1);
         }}
       />

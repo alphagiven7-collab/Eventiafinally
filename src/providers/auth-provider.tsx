@@ -4,7 +4,8 @@ import { trackPixel } from '@/lib/analytics/pixel';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { isSupabaseReady } from '@/config/supabase';
-import { translateAuthError } from '@/lib/auth/redirect';
+import { safeNextPath, translateAuthError } from '@/lib/auth/redirect';
+import { signUpWithEmail } from '@/lib/auth/signup';
 import { Session, User } from '@supabase/supabase-js';
 
 interface AuthContextType {
@@ -79,14 +80,14 @@ export function useAuthActions() {
     return { error: null };
   };
 
-  const signup = async (email: string, password: string, name: string) => {
+  const signup = async (email: string, password: string, name: string, nextPath = '/dashboard') => {
     if (!isSupabaseReady()) return { error: SUPABASE_REQUIRED, needsConfirmation: false };
     if (password.length < 8) {
       return { error: 'Le mot de passe doit contenir au moins 8 caractères.', needsConfirmation: false };
     }
     const supabase = createClient();
-    const redirect = `${window.location.origin}/auth/callback?redirect=/dashboard`;
-    const { data, error } = await supabase.auth.signUp({
+    const redirect = `${window.location.origin}/auth/callback?redirect=${encodeURIComponent(safeNextPath(nextPath))}`;
+    const result = await signUpWithEmail(supabase.auth, {
       email,
       password,
       options: {
@@ -94,13 +95,9 @@ export function useAuthActions() {
         emailRedirectTo: redirect,
       },
     });
-    if (error) return { error: translateAuthError(error.message), needsConfirmation: false };
-    if (!data.session) {
-      const signedIn = await supabase.auth.signInWithPassword({ email, password });
-      if (signedIn.error) return { error: translateAuthError(signedIn.error.message), needsConfirmation: false };
-    }
+    if (result.error) return { error: translateAuthError(result.error), needsConfirmation: false };
     trackPixel('CompleteRegistration');
-    return { error: null, needsConfirmation: false };
+    return result;
   };
 
   const logout = async () => {

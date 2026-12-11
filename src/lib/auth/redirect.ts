@@ -1,8 +1,14 @@
 /** Chemin interne après connexion. Refuse les URLs externes. */
 export function safeNextPath(value: string | null | undefined, fallback = '/dashboard'): string {
   if (!value) return fallback;
-  if (!value.startsWith('/') || value.startsWith('//') || value.includes('://')) return fallback;
-  return value;
+  const hasUnsafeCharacter = [...value].some((character) => character === '\\' || character.charCodeAt(0) <= 31 || character.charCodeAt(0) === 127);
+  if (!value.startsWith('/') || value.startsWith('//') || hasUnsafeCharacter) return fallback;
+  try {
+    const base = new URL('https://eventia.invalid');
+    return new URL(value, base).origin === base.origin ? value : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export function translateAuthError(message: string): string {

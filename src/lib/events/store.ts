@@ -435,10 +435,6 @@ export async function publishInvitation(
   const eventError = await updateOrInsert(supabase, 'events', eventRow, 'id');
   if (eventError) return { error: explainWriteError(eventError), id };
 
-  if (typeof event.guestLimit === 'number') {
-    await supabase.from('events').update({ guest_limit: event.guestLimit }).eq('id', id);
-  }
-
   const settingsRow: Record<string, unknown> = {
     event_id: id,
     welcome_message: event.welcomeMessage ?? null,

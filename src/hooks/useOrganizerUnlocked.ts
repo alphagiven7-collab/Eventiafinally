@@ -9,32 +9,32 @@ import { isFreeGuestTier } from '@/lib/pricing/tier';
 /** Vrai si l’organisateur a au moins un événement débloqué (limite au-delà de l’essai). */
 export function useOrganizerUnlocked(): boolean | null {
   const { user, loading } = useAuth();
-  const [unlocked, setUnlocked] = useState<boolean | null>(null);
+  const [result, setResult] = useState<{ userId: string; unlocked: boolean } | null>(null);
+  const userId = user?.id;
 
   useEffect(() => {
     if (loading) return;
-    if (!user?.id || !isSupabaseReady()) {
-      setUnlocked(false);
-      return;
-    }
+    if (!userId || !isSupabaseReady()) return;
     let cancelled = false;
     void createClient()
       .from('events')
       .select('guest_limit')
-      .eq('user_id', user.id)
+      .eq('user_id', userId)
       .then(({ data, error }) => {
         if (cancelled) return;
         if (error) {
-          setUnlocked(false);
+          setResult({ userId, unlocked: false });
           return;
         }
         const paid = (data || []).some((row) => !isFreeGuestTier(row.guest_limit));
-        setUnlocked(paid);
+        setResult({ userId, unlocked: paid });
       });
     return () => {
       cancelled = true;
     };
-  }, [user?.id, loading]);
+  }, [userId, loading]);
 
-  return unlocked;
+  if (loading) return null;
+  if (!userId || !isSupabaseReady()) return false;
+  return result?.userId === userId ? result.unlocked : null;
 }

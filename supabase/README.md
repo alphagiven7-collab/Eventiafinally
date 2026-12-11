@@ -1,5 +1,30 @@
 # Collecte commerciale Eventia
 
+## Correctifs de reprise de décembre 2026
+
+Sur une base où `022_eventia_acquisition.sql`, `023_eventia_acquisition_updates.sql`
+et les migrations d’invitations sont déjà installées, préparer dans cet ordre :
+
+1. `024_admin_field_protection.sql` protège les rôles et les champs réservés à l’administration.
+2. `025_request_deletion.sql` autorise la suppression de demandes par les super administrateurs via la RLS existante. L’historique est supprimé par cascade ; la fiche du prospect reste conservée.
+3. `026_invitation_rsvp_safety.sql` conserve les effectifs RSVP lorsqu’ils ne sont pas précisés et refuse les RPC publics pour les invitations bloquées.
+
+Le [lot SQL de production du 11 décembre 2026](releases/2026-12-11-production.sql) regroupe exactement ces trois migrations, dans cet ordre, entre `BEGIN` et `COMMIT`. Sur la base existante et avec les prérequis de son en-tête, il permet une application en une transaction depuis le SQL Editor. Sa préparation ne l’exécute pas à distance.
+
+Ces migrations sont additives et réapplicables. Leur préparation ne les applique pas à la base distante. Tester d’abord sur une base isolée. Ne pas exécuter tout le dossier de migrations : il contient d’anciens scripts de reset et des numéros historiques dupliqués.
+
+Les fichiers 024–026 ont été préparés selon la convention du dépôt, le CLI Supabase étant absent et son téléchargement indisponible dans l’environnement de travail.
+
+Les tests SQL utilisent facultativement PostgreSQL WASM (PGlite), sans connexion distante : installer PGlite dans un environnement d’outils séparé, puis fournir son chemin de module par `PGLITE_MODULE`. Les tests explicitement ignorés sans cette variable ne constituent pas une validation SQL.
+
+```sh
+PGLITE_MODULE=/chemin/vers/node_modules/@electric-sql/pglite npm test
+```
+
+La validation avec le connecteur Supabase pendant la reprise n’a effectué que des lectures de métadonnées : politiques, colonnes, privilèges et signatures de fonctions.
+
+---
+
 La migration `022_eventia_acquisition.sql` ajoute le stockage privé des prospects, des demandes et de leur historique. Elle est additive et ne doit pas être appliquée à la base de production avant validation explicite du propriétaire.
 
 ## Préparation d’un environnement de test
@@ -9,7 +34,7 @@ La migration `022_eventia_acquisition.sql` ajoute le stockage privé des prospec
 3. Vérifier qu’un visiteur anonyme peut appeler `submit_acquisition_request`, mais ne peut pas lire les tables `acquisition_leads`, `service_requests` ou `request_activities`.
 4. Vérifier qu’un compte `super_admin` peut consulter et gérer les demandes dans `/admin/demandes` et qu’un autre rôle reçoit un refus serveur.
 
-La route publique valide les champs et recalcule le tarif avant d’appeler la fonction SQL. La fonction refait les contrôles de quantité, fige le tarif à 40 cents USD par invitation et rend la soumission atomique et idempotente. Une même tentative ne crée qu’une demande ; un numéro international est limité à cinq demandes par heure. Les modifications administratives et leur historique sont également écrits dans une seule transaction. Les clés `service role` ne sont pas utilisées dans le navigateur.
+La route publique valide les champs et recalcule le tarif avant d’appeler la fonction SQL. La fonction refait les contrôles de quantité et rend la soumission atomique et idempotente. La migration 022 utilisait 40 cents USD ; la migration 023 de mise à jour aligne les nouvelles demandes sur le tarif courant de 30 cents sans réécrire les anciennes estimations. Une même tentative ne crée qu’une demande ; un numéro international est limité à cinq demandes par heure. Les modifications administratives et leur historique sont également écrits dans une seule transaction. Les clés `service role` ne sont pas utilisées dans le navigateur.
 
 Les demandes n’entraînent ni facturation ni création/publication automatique d’une invitation. L’état commercial, la production et le paiement sont distincts. La règle concernant l’acompte est rappelée dans l’administration ; aucun montant d’acompte n’est fixé et aucun verrou de l’éditeur n’est prétendu.
 
@@ -25,4 +50,4 @@ Exécuter les tests ciblés avec :
 node --test tests/acquisition-pricing.test.mjs tests/acquisition-flow.test.mjs
 ```
 
-Le projet Next.js 16 requiert Node.js 20.9 ou supérieur. La migration n’a pas été exécutée à distance.
+Le projet requiert Node.js 22.17 ou supérieur. Les migrations préparées pendant cette reprise n’ont pas été exécutées à distance.

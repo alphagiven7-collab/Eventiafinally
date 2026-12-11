@@ -7,6 +7,7 @@ import { useAuth, useAuthActions } from '@/providers/auth-provider';
 import { usePathname } from 'next/navigation';
 import { LogOut, User, Settings, Sun, Moon, CalendarDays, Users, CircleUser, Shield } from 'lucide-react';
 import { useTheme } from 'next-themes';
+import { useHydrated } from '@/hooks/useHydrated';
 
 interface AdminLayoutProps {
   children: ReactNode;
@@ -18,9 +19,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => { setMounted(true); }, []);
+  const mounted = useHydrated();
 
   useEffect(() => {
     if (!user?.id) return;

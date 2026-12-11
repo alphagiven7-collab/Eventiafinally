@@ -87,7 +87,7 @@ export default function LandingHero() {
               </div>
               <div>
                 <p className="text-xs font-semibold text-red-800">Tu ne sais jamais qui vient</p>
-                <p className="text-[10px] text-red-600">Les gens disent « je viens » puis changent d'avis. Tu finis par payer pour des absents.</p>
+                <p className="text-[10px] text-red-600">Les gens disent « je viens » puis changent d’avis. Tu finis par payer pour des absents.</p>
               </div>
             </div>
           </div>
@@ -104,7 +104,7 @@ export default function LandingHero() {
               </li>
               <li className="flex items-center gap-2 text-[11px] text-white/90">
                 <CheckCircle className="w-3.5 h-3.5 text-emerald-200 flex-shrink-0" />
-                <span>Partage un lien WhatsApp unique — tes invités cliquent, c'est fini</span>
+                <span>Partage un lien WhatsApp unique — tes invités cliquent, c’est fini</span>
               </li>
               <li className="flex items-center gap-2 text-[11px] text-white/90">
                 <CheckCircle className="w-3.5 h-3.5 text-emerald-200 flex-shrink-0" />

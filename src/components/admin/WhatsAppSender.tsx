@@ -74,7 +74,10 @@ export default function WhatsAppSender({ guests, onClose, event }: WhatsAppSende
             </label>
             <select
               value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value as any)}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (value === 'all' || value === 'pending' || value === 'confirmed' || value === 'declined') setSelectedStatus(value);
+              }}
               className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
             >
               <option value="all">Tous les invités</option>

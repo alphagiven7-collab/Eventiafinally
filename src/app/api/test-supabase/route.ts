@@ -6,7 +6,7 @@ export async function GET() {
     const { supabase } = await createClient();
     
     // Test simple : vérifier la connexion
-    const { data, error } = await supabase
+    const { error } = await supabase
       .from('events')
       .select('count')
       .limit(1);
@@ -24,10 +24,10 @@ export async function GET() {
       message: 'Connexion Supabase OK',
       url: process.env.NEXT_PUBLIC_SUPABASE_URL
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return NextResponse.json({ 
       status: 'error', 
-      message: err.message 
+      message: err instanceof Error ? err.message : 'Connexion Supabase indisponible.'
     });
   }
 }

@@ -167,7 +167,10 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (authLoading) return;
-    loadEvents();
+    // Let the initial dashboard render before reading its cached event list.
+    // Cancelling the frame also prevents starting work for an obsolete session.
+    const frame = window.requestAnimationFrame(() => { void loadEvents(); });
+    return () => window.cancelAnimationFrame(frame);
   }, [authLoading, loadEvents]);
 
   // Créer un événement

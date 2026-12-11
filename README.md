@@ -11,7 +11,7 @@
 
 ### Prérequis
 
-- Node.js 22.6+ (également requis pour les tests de connexion)
+- Node.js 22.17+ (également requis pour les tests)
 - npm ou yarn
 - Un projet Supabase (gratuit sur [supabase.com](https://supabase.com))
 
@@ -134,6 +134,8 @@ npm run dev          # Développement
 npm run build        # Build production
 npm run start        # Démarrer en production
 npm run lint         # Linting ESLint
+npm run typecheck    # Vérification TypeScript
+npm test             # Tests locaux (sans compte Supabase)
 ```
 
 ## 🚀 Déploiement

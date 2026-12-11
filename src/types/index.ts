@@ -265,7 +265,7 @@ export interface EventWithSettings extends Event {
 export interface EventSettings {
   id: string;
   event_id: string;
-  settings: Record<string, any>;
+  settings: Record<string, unknown>;
   updated_at: string;
 }
 

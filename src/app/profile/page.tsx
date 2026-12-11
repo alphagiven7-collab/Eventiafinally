@@ -18,7 +18,7 @@ export default function ProfilePage() {
 function ProfileContent() {
   const { user } = useAuth();
   const router = useRouter();
-  const [profile, setProfile] = useState<any>(null);
+  const [profile, setProfile] = useState<{ full_name: string | null; phone: string | null; role: string | null } | null>(null);
   const [phone, setPhone] = useState('');
   const [phoneNotice, setPhoneNotice] = useState('');
   const [savingPhone, setSavingPhone] = useState(false);
@@ -30,7 +30,7 @@ function ProfileContent() {
     const loadProfile = async () => {
       const { data } = await supabase
         .from('users')
-        .select('*')
+        .select('full_name, phone, role')
         .eq('id', user.id)
         .maybeSingle();
       setProfile(data);

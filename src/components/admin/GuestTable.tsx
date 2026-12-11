@@ -58,7 +58,10 @@ export default function GuestTable({ guests, onEdit, onDelete, onStatusChange }:
           </div>
           <select
             value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value as any)}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (value === 'all' || value === 'pending' || value === 'confirmed' || value === 'declined') setFilterStatus(value);
+            }}
             className="px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
           >
             <option value="all">Tous les statuts</option>

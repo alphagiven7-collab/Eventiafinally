@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import Link from 'next/link';
 
 export default function GlobalError({ error, reset }: { error: Error; reset: () => void }) {
   useEffect(() => {
@@ -24,12 +25,12 @@ export default function GlobalError({ error, reset }: { error: Error; reset: () 
           >
             🔄 Réessayer
           </button>
-          <a
+          <Link
             href="/"
             className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 py-3 px-6 rounded-xl text-sm font-semibold transition text-center"
           >
-            🏠 Retour à l'accueil
-          </a>
+            🏠 Retour à l’accueil
+          </Link>
         </div>
       </div>
     </div>

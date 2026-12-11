@@ -82,7 +82,7 @@ export async function POST(request: Request) {
       message: `Utilisateur ${email} promu super_admin avec succès`,
       user: { id: user.id, email, role: 'super_admin' }
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Seed error:', error);
     return NextResponse.json(
       { error: 'Erreur interne du serveur' },

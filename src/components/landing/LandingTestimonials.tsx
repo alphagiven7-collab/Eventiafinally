@@ -4,7 +4,7 @@ export default function LandingTestimonials() {
   return (
     <section className="mx-4 mt-6">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-base font-bold text-gray-900">Ils s'en sont sortis grâce à Eventia</h3>
+        <h3 className="text-base font-bold text-gray-900">Ils s’en sont sortis grâce à Eventia</h3>
       </div>
       <div className="space-y-3">
         {[
@@ -36,7 +36,7 @@ export default function LandingTestimonials() {
                 </svg>
               ))}
             </div>
-            <p className="text-xs text-gray-700 mb-3 leading-relaxed">"{t.text}"</p>
+            <p className="text-xs text-gray-700 mb-3 leading-relaxed">« {t.text} »</p>
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 bg-gradient-to-br from-emerald-400 to-green-500 rounded-full flex items-center justify-center text-white text-xs font-bold shadow-sm">
                 {t.initial}

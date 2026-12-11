@@ -22,29 +22,41 @@ export default function GuestManager({ event }: GuestManagerProps) {
   const [showWhatsApp, setShowWhatsApp] = useState(false);
   const [editingGuest, setEditingGuest] = useState<Guest | null>(null);
   const supabase = createClient();
+  const eventId = event.id;
 
   // Charger les invités depuis Supabase (filtré par event_id - UUID)
-  const loadGuests = useCallback(async () => {
-    if (!event?.id) return;
+  const fetchGuests = useCallback(async () => {
+    if (!eventId) return [];
     try {
       const { data, error } = await supabase
         .from('guests')
         .select('*')
-        .eq('event_id', event.id)
+        .eq('event_id', eventId)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      setGuests(data || []);
+      return data || [];
     } catch (error) {
       console.error('Erreur chargement invités:', error);
-    } finally {
-      setLoading(false);
+      return null;
     }
-  }, [event?.id, supabase]);
+  }, [eventId, supabase]);
+
+  const loadGuests = useCallback(async () => {
+    const rows = await fetchGuests();
+    if (rows) setGuests(rows);
+    setLoading(false);
+  }, [fetchGuests]);
 
   useEffect(() => {
-    loadGuests();
-  }, [loadGuests]);
+    let active = true;
+    void fetchGuests().then((rows) => {
+      if (!active) return;
+      if (rows) setGuests(rows);
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [fetchGuests]);
 
   // Statistiques
   const stats = {

@@ -22,7 +22,11 @@ type EventRecord = {
 export default function UnlockEventPage() {
   const { message } = App.useApp();
   const { result, query } = useShow<EventRecord>({ resource: 'events' });
-  const [count, setCount] = useState<number>(50);
+  const [selection, setSelection] = useState<{ eventId: string | undefined; count: number } | null>(null);
+  const count = selection?.eventId === result?.id && selection !== null
+    ? selection.count
+    : typeof result?.guest_limit === 'number' && result.guest_limit > 3 ? result.guest_limit - 3 : 50;
+  const setCount = (value: number) => setSelection({ eventId: result?.id, count: value });
   const [note, setNote] = useState('');
   const [owner, setOwner] = useState('');
   const [used, setUsed] = useState<number | null>(null);
@@ -43,9 +47,6 @@ export default function UnlockEventPage() {
     void loadGuestTotalsByEvent().then((rows) => {
       setAnswers(rows[result.id] || emptyGuestTotals());
     });
-    if (typeof result.guest_limit === 'number' && result.guest_limit > 3) {
-      setCount(result.guest_limit - 3);
-    }
   }, [result?.id, result?.user_id, result?.guest_limit]);
 
   const totalPlaces = guestCapacity(count);

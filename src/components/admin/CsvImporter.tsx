@@ -124,7 +124,7 @@ export default function CsvImporter({ onImport, onClose }: CsvImporterProps) {
                 Cliquez pour choisir un fichier CSV
               </span>
               <span className="text-xs text-gray-500">
-                .csv jusqu'à 5MB
+                .csv jusqu’à 5MB
               </span>
             </label>
           </div>

@@ -51,6 +51,7 @@ import { createClient } from '@/lib/supabase/client';
 import { fetchInvitationBySlug, publishInvitation } from '@/lib/events/store';
 import { isCurrentSuperAdmin } from '@/lib/admin/session';
 import { clearCreationDraft, readCreationDraft, writeCreationDraft } from '@/lib/drafts/local-draft';
+import { useHydrated } from '@/hooks/useHydrated';
 
 /* ─────────────────────────────────────────────
    Section collapsible réutilisable
@@ -785,12 +786,9 @@ function EditEventContent() {
   const [brideMotifImage, setBrideMotifImage] = useState('');
   const [rsvpDeadline, setRsvpDeadline] = useState('');
   const [leaveAsk, setLeaveAsk] = useState(false);
-  const [fromAdmin, setFromAdmin] = useState(false);
+  const hydrated = useHydrated();
+  const fromAdmin = hydrated && new URLSearchParams(window.location.search).get('from') === 'admin';
   const [blocked, setBlocked] = useState(false);
-
-  useEffect(() => {
-    setFromAdmin(new URLSearchParams(window.location.search).get('from') === 'admin');
-  }, []);
 
   /* ── Chargement de l'événement ── */
   useEffect(() => {
@@ -1305,7 +1303,7 @@ function EditEventContent() {
         setSaving(false);
       }
     },
-    [liveEvent, eventDate, location, user?.id, addToast, router]
+    [liveEvent, eventDate, location, user, addToast, router]
   );
 
   const handleInviteGuest = useCallback(() => {
@@ -1318,7 +1316,7 @@ function EditEventContent() {
       return;
     }
     router.push(`/dashboard/invites?event=${encodeURIComponent(event.id)}&tool=add`);
-  }, [user?.id, event?.id, addToast, router]);
+  }, [user, event, addToast, router]);
 
   if (loading) {
     return (

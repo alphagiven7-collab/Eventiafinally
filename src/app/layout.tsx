@@ -49,6 +49,9 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const configuredPixelId = process.env.META_PIXEL_ID ?? '';
+  const pixelId = /^\d{5,20}$/.test(configuredPixelId) ? configuredPixelId : '';
+
   return (
     <html lang="fr" className="h-full" suppressHydrationWarning>
       <head>
@@ -78,7 +81,7 @@ export default function RootLayout({
             <SupabaseProvider>
               <ThemeProvider>
                 <PWAActivator />
-                <MetaPixel />
+                <MetaPixel pixelId={pixelId} />
                 <FreeWhatsAppButton />
                 {children}
               </ThemeProvider>

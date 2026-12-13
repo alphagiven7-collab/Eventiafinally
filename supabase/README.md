@@ -25,6 +25,18 @@ La validation avec le connecteur Supabase pendant la reprise n’a effectué que
 
 ---
 
+## Conversions Meta
+
+La migration `027_meta_conversions.sql` ajoute le consentement Meta, l’attribution des demandes et une file d’événements CAPI. Appliquer les migrations précédentes, puis la 027, avant de déployer le code qui l’appelle. Elle ne reconstitue pas rétroactivement les conversions des demandes déjà enregistrées.
+
+Le navigateur ne charge le Pixel et n’envoie d’événements qu’après un consentement explicite. Le serveur stocke les actions dans la file et les transmet à Meta ; les réponses détaillées du formulaire ne sont pas envoyées. Le retrait du consentement invalide les événements en attente et efface les données d’attribution conservées.
+
+Configurer uniquement côté serveur dans Vercel : `META_PIXEL_ID`, `META_ACCESS_TOKEN`, `SUPABASE_SERVICE_ROLE_KEY` et `CRON_SECRET`. Ne jamais préfixer les trois secrets avec `NEXT_PUBLIC_`. Le cron `/api/meta/dispatch` est prévu une fois par jour à 08:00 UTC ; vérifier dans Vercel que le cron de production est actif et que `CRON_SECRET` est défini.
+
+Exécuter `tests/meta-database.test.mjs` avec PGlite avant d’appliquer la migration. Après le déploiement, vérifier les événements de test dans Meta Events Manager avant d’activer les campagnes. La préparation du code ne constitue pas une application à la base distante.
+
+---
+
 La migration `022_eventia_acquisition.sql` ajoute le stockage privé des prospects, des demandes et de leur historique. Elle est additive et ne doit pas être appliquée à la base de production avant validation explicite du propriétaire.
 
 ## Préparation d’un environnement de test

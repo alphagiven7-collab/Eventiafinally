@@ -4,7 +4,7 @@ import { ThemeToggle } from '@/providers/theme-toggle';
 import AcquisitionFlow from '@/components/acquisition/AcquisitionFlow';
 
 export const metadata: Metadata = {
-  title: 'Préparer une demande de conception',
+  title: 'Votre invitation numérique de mariage',
   description: 'Présentez votre événement à l’équipe Eventia et recevez une estimation personnalisée pour vos invitations numériques.',
 };
 
@@ -17,7 +17,7 @@ export default function DemandePage() {
             Eventia<span className="text-violet-600">.</span>
           </Link>
           <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-gray-500 sm:inline">Demande de conception</span>
+            <span className="hidden text-xs text-gray-500 sm:inline">Invitation numérique</span>
             <ThemeToggle />
           </div>
         </div>

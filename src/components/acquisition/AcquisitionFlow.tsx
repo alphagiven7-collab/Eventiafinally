@@ -5,15 +5,10 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  ClipboardCheck,
-  LayoutGrid,
   LoaderCircle,
-  MapPin,
-  UsersRound,
-  Wallet,
 } from 'lucide-react';
 import { StoryArt } from '@/components/brand/StoryArt';
-import PlanningOverview from '@/components/acquisition/PlanningOverview';
+import AcquisitionAssessment from '@/components/acquisition/AcquisitionAssessment';
 import { WhatsAppGlyph } from '@/components/landing/WhatsAppFloat';
 import { TEAM_WHATSAPP_URL } from '@/constants/contact';
 import { PRICE_PER_GUEST_USD } from '@/constants/pricing';
@@ -24,33 +19,37 @@ import {
 } from '@/lib/acquisition/schema';
 import { calculateAcquisitionEstimate, formatAcquisitionUsd } from '@/lib/acquisition/pricing';
 import { normalizeAcquisitionPhone } from '@/lib/acquisition/phone';
-import { scorePreparation } from '@/lib/acquisition/readiness';
+import { getAcquisitionAssessment } from '@/lib/acquisition/assessment';
 import { acquisitionDraft, restoreAcquisitionDraft, type AcquisitionResumeStage } from '@/lib/acquisition/draft';
-import { trackPixel, trackPixelCustom, trackPixelOnce } from '@/lib/analytics/pixel';
+import { trackPixel, trackPixelCustom, trackSavedMetaLead } from '@/lib/analytics/pixel';
 
 type ContactDetails = { name: string; phone: string };
-type Stage = 'contact' | 'questions' | 'confirmation' | 'checklist' | 'complete';
+type Stage = 'contact' | AcquisitionResumeStage | 'complete';
 type QuestionId = 'timing' | 'quantity' | 'organizer' | 'invitationMethod' | 'rsvpMethod' | 'outOfTownGuests' | 'biggestConcern';
 type Question = {
   id: QuestionId;
   step: number;
   title: string;
-  description: string;
-  art: 'calendar' | 'guests' | 'wedding' | 'share' | 'customize';
+  art: QuestionArt;
 };
-type Option<T extends string | boolean> = { value: T; label: string; risk?: string };
+type QuestionArt = 'calendar' | 'guests' | 'wedding' | 'share' | 'customize';
+type Option<T extends string | boolean> = { value: T; label: string };
+type ChecklistKey = 'budgetStatus' | 'venueStatus' | 'providerStatus' | 'guestListStatus' | 'seatingStatus';
+type ChecklistQuestion = {
+  [K in ChecklistKey]: { key: K; title: string; art: QuestionArt; options: readonly Option<NonNullable<AcquisitionAnswers[K]>>[] };
+}[ChecklistKey];
 
 const REQUEST_KEY = 'eventia-acquisition-request-key-v2';
 const FLOW_STATE_KEY = 'eventia-acquisition-flow-v2';
 
 const questions: Question[] = [
-  { id: 'timing', step: 1, title: 'Dans combien de temps aura lieu votre événement ?', description: 'Le délai aide à décider quoi régler en premier.', art: 'calendar' },
-  { id: 'quantity', step: 2, title: 'Combien d’invitations prévoyez-vous ?', description: 'Cette tranche sert à estimer le prix et à prévoir le suivi des réponses.', art: 'guests' },
-  { id: 'organizer', step: 3, title: 'Qui coordonne les préparatifs ?', description: 'Une personne référente aide à centraliser les décisions.', art: 'wedding' },
-  { id: 'invitationMethod', step: 4, title: 'Comment envoyez-vous les invitations ?', description: 'Un suivi clair permet de savoir qui a reçu son invitation.', art: 'share' },
-  { id: 'rsvpMethod', step: 5, title: 'Comment suivez-vous les confirmations ?', description: 'Les réponses servent à prévoir les places, les repas et les dépenses.', art: 'customize' },
-  { id: 'outOfTownGuests', step: 6, title: 'Des invités viennent-ils d’une autre ville ou de l’étranger ?', description: 'Ils peuvent avoir besoin des informations pratiques plus tôt.', art: 'guests' },
-  { id: 'biggestConcern', step: 6, title: 'Quel point vous préoccupe le plus ?', description: 'Votre réponse aide à repérer la priorité la plus utile pour vous.', art: 'customize' },
+  { id: 'timing', step: 1, title: 'Votre mariage est prévu pour quand ?', art: 'calendar' },
+  { id: 'quantity', step: 2, title: 'Combien d’invitations pensez-vous envoyer ?', art: 'guests' },
+  { id: 'organizer', step: 3, title: 'Qui s’occupera des préparatifs ?', art: 'wedding' },
+  { id: 'invitationMethod', step: 4, title: 'Comment pensez-vous envoyer vos invitations ?', art: 'share' },
+  { id: 'rsvpMethod', step: 5, title: 'Comment souhaitez-vous suivre les réponses de vos invités ?', art: 'customize' },
+  { id: 'outOfTownGuests', step: 6, title: 'Des invités viendront-ils de loin ?', art: 'guests' },
+  { id: 'biggestConcern', step: 6, title: 'Sur quoi aimeriez-vous un coup de main en priorité ?', art: 'customize' },
 ];
 
 const quantityBands = [
@@ -64,106 +63,92 @@ const quantityBands = [
 ] as const;
 
 const timingOptions: readonly Option<NonNullable<AcquisitionAnswers['eventTiming']>>[] = [
-  { value: 'under_month', label: 'Moins d’un mois', risk: 'Il reste peu de temps : concentrez-vous d’abord sur les points qui ne sont pas encore réglés.' },
-  { value: 'one_to_three_months', label: '1 à 3 mois', risk: 'Fixez les décisions importantes pour pouvoir informer vos invités à temps.' },
+  { value: 'under_month', label: 'Moins d’un mois' },
+  { value: 'one_to_three_months', label: '1 à 3 mois' },
   { value: 'three_to_six_months', label: '3 à 6 mois' },
   { value: 'over_six_months', label: 'Plus de 6 mois' },
 ];
 const organizerOptions: readonly Option<NonNullable<AcquisitionAnswers['organizer']>>[] = [
-  { value: 'self', label: 'Vous', risk: 'Choisissez une personne de confiance à qui déléguer une partie du suivi.' },
-  { value: 'family', label: 'La famille', risk: 'Convenez de qui centralise les décisions pour éviter les informations dispersées.' },
+  { value: 'self', label: 'Moi-même' },
+  { value: 'family', label: 'Ma famille' },
   { value: 'planner', label: 'Un wedding planner' },
 ];
 const invitationOptions: readonly Option<NonNullable<AcquisitionAnswers['invitationMethod']>>[] = [
-  { value: 'paper', label: 'Papier', risk: 'Avec des invitations papier, les changements et réponses peuvent être difficiles à centraliser.' },
-  { value: 'whatsapp', label: 'WhatsApp', risk: 'Les réponses peuvent se disperser dans les conversations. Une liste unique aide à les retrouver.' },
-  { value: 'not_yet', label: 'Pas encore', risk: 'Sans invitations envoyées, les invités ont moins de temps pour s’organiser et répondre.' },
+  { value: 'paper', label: 'Sur papier' },
+  { value: 'whatsapp', label: 'Par WhatsApp' },
+  { value: 'undecided', label: 'Je n’ai pas encore choisi' },
 ];
 const rsvpOptions: readonly Option<NonNullable<AcquisitionAnswers['rsvpMethod']>>[] = [
-  { value: 'notebook', label: 'Carnet', risk: 'Un carnet peut être difficile à partager et à actualiser quand les réponses arrivent.' },
-  { value: 'calls', label: 'Appels', risk: 'Les appels demandent du temps et les réponses peuvent rester difficiles à consolider.' },
-  { value: 'no_follow_up', label: 'Pas de suivi', risk: 'Commencez à noter les réponses pour savoir combien d’invités prévoir.' },
+  { value: 'notebook', label: 'Dans une liste ou un carnet' },
+  { value: 'calls', label: 'Par téléphone' },
+  { value: 'whatsapp', label: 'Par WhatsApp' },
+  { value: 'undecided', label: 'Je n’ai pas encore choisi' },
 ];
 const outOfTownOptions: readonly Option<NonNullable<AcquisitionAnswers['outOfTownGuests']>>[] = [
-  { value: true, label: 'Oui', risk: 'Communiquez-leur le lieu, l’heure et les informations d’accès à l’avance.' },
+  { value: true, label: 'Oui' },
   { value: false, label: 'Non' },
 ];
 const concernOptions: readonly Option<NonNullable<AcquisitionAnswers['biggestConcern']>>[] = [
-  { value: 'guest_list', label: 'Liste d’invités', risk: 'Une liste pas à jour peut entraîner des oublis ou des doublons.' },
-  { value: 'confirmations', label: 'Confirmations', risk: 'Sans visibilité sur les réponses, le nombre de présents reste incertain.' },
-  { value: 'seating', label: 'Plan de table', risk: 'Préparer les tables tard peut compliquer l’accueil des invités.' },
-  { value: 'budget', label: 'Budget', risk: 'Un budget peu suivi rend les dépenses restantes plus difficiles à anticiper.' },
+  { value: 'guest_list', label: 'La liste d’invités' },
+  { value: 'confirmations', label: 'Les réponses des invités' },
+  { value: 'seating', label: 'Le plan de table' },
+  { value: 'budget', label: 'Le budget' },
 ];
 
-function getSelectedRisk(question: QuestionId, answers: AcquisitionAnswers): string | undefined {
-  switch (question) {
-    case 'timing': return timingOptions.find((option) => option.value === answers.eventTiming)?.risk;
-    case 'organizer': return organizerOptions.find((option) => option.value === answers.organizer)?.risk;
-    case 'invitationMethod': return invitationOptions.find((option) => option.value === answers.invitationMethod)?.risk;
-    case 'rsvpMethod': return rsvpOptions.find((option) => option.value === answers.rsvpMethod)?.risk;
-    case 'outOfTownGuests': return outOfTownOptions.find((option) => option.value === answers.outOfTownGuests)?.risk;
-    case 'biggestConcern': return concernOptions.find((option) => option.value === answers.biggestConcern)?.risk;
-    case 'quantity': return undefined;
-  }
-}
-
-const checklistQuestions = [
+const checklistQuestions: readonly ChecklistQuestion[] = [
   {
     key: 'budgetStatus',
-    title: 'Le budget prévisionnel est-il défini ?',
-    description: 'Gardez une vision claire des dépenses à prévoir.',
-    icon: Wallet,
+    title: 'Votre budget est-il fixé ?',
+    art: 'customize',
     options: [
-      { value: 'defined', label: 'Oui', tone: 'ready' },
-      { value: 'in_progress', label: 'En cours', tone: 'progress' },
-      { value: 'not_defined', label: 'Pas encore', tone: 'todo' },
+      { value: 'not_defined', label: 'Montant à définir' },
+      { value: 'in_progress', label: 'Montant approximatif' },
+      { value: 'defined', label: 'Montant fixé' },
     ],
   },
   {
     key: 'venueStatus',
-    title: 'Le lieu de réception est-il réservé ?',
-    description: 'Le lieu influence plusieurs décisions importantes.',
-    icon: MapPin,
+    title: 'Où en êtes-vous pour le lieu ?',
+    art: 'wedding',
     options: [
-      { value: 'reserved', label: 'Réservé', tone: 'ready' },
-      { value: 'searching', label: 'En cours', tone: 'progress' },
-      { value: 'not_selected', label: 'Pas encore', tone: 'todo' },
+      { value: 'not_selected', label: 'Lieu à trouver' },
+      { value: 'shortlisted', label: 'Lieu repéré, pas encore réservé' },
+      { value: 'reserved', label: 'Lieu réservé' },
     ],
   },
   {
     key: 'providerStatus',
-    title: 'Les prestataires principaux sont-ils réservés ?',
-    description: 'Par exemple : traiteur, photo/vidéo, musique.',
-    icon: UsersRound,
+    title: 'Avez-vous réservé vos prestataires ?',
+    art: 'calendar',
     options: [
-      { value: 'all_reserved', label: 'Tous', tone: 'ready' },
-      { value: 'some_reserved', label: 'Certains', tone: 'progress' },
-      { value: 'not_reserved', label: 'Aucun', tone: 'todo' },
+      { value: 'not_reserved', label: 'Aucun réservé' },
+      { value: 'some_reserved', label: 'Certains réservés' },
+      { value: 'all_reserved', label: 'Tous réservés' },
+      { value: 'not_needed', label: 'Aucun prestataire prévu' },
     ],
   },
   {
     key: 'guestListStatus',
-    title: 'La liste des invités est-elle prête ?',
-    description: 'Une liste à jour aide à éviter les oublis.',
-    icon: ClipboardCheck,
+    title: 'Où en est votre liste d’invités ?',
+    art: 'guests',
     options: [
-      { value: 'ready', label: 'Prête', tone: 'ready' },
-      { value: 'in_progress', label: 'En cours', tone: 'progress' },
-      { value: 'not_started', label: 'Pas encore', tone: 'todo' },
+      { value: 'not_started', label: 'À commencer' },
+      { value: 'in_progress', label: 'Première liste à compléter' },
+      { value: 'ready', label: 'Liste validée' },
     ],
   },
   {
     key: 'seatingStatus',
-    title: 'Le plan de table est-il prêt ?',
-    description: 'Vous pourrez l’ajuster au fil des confirmations.',
-    icon: LayoutGrid,
+    title: 'Avez-vous réparti vos invités par table ?',
+    art: 'guests',
     options: [
-      { value: 'assigned', label: 'Prêt', tone: 'ready' },
-      { value: 'in_progress', label: 'En cours', tone: 'progress' },
-      { value: 'not_started', label: 'Pas encore', tone: 'todo' },
+      { value: 'not_started', label: 'À commencer' },
+      { value: 'in_progress', label: 'Répartition commencée' },
+      { value: 'assigned', label: 'Répartition terminée' },
+      { value: 'not_needed', label: 'Pas de plan de table prévu' },
     ],
   },
-] as const;
+];
 
 const stepKey: Record<QuestionId, keyof AcquisitionAnswers> = {
   timing: 'eventTiming',
@@ -185,22 +170,23 @@ export default function AcquisitionFlow() {
   const [stage, setStage] = useState<Stage>('contact');
   const [resumeStage, setResumeStage] = useState<AcquisitionResumeStage>('questions');
   const [questionIndex, setQuestionIndex] = useState(0);
+  const [checklistIndex, setChecklistIndex] = useState(0);
   const [answers, setAnswers] = useState<AcquisitionAnswers>({});
   const [contact, setContact] = useState<ContactDetails>({ name: '', phone: '' });
   const [reference, setReference] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [planningError, setPlanningError] = useState('');
-  const [awarenessMessage, setAwarenessMessage] = useState('');
+  const mainRef = useRef<HTMLElement>(null);
   const keyRef = useRef('');
+  const metaLeadEventRef = useRef('');
   const savingRef = useRef(false);
   const contactAgreementRef = useRef(false);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
   const estimate = useMemo(() => calculateAcquisitionEstimate(quantityInputFromAnswers(answers)), [answers]);
-  const progress = questions[questionIndex]?.step || 1;
-  const checklistProgress = scorePreparation(answers);
-  const checklistAnsweredCount = checklistQuestions.filter((question) => answers[question.key] !== undefined).length;
+  const assessment = useMemo(() => getAcquisitionAssessment(answers), [answers]);
+  const currentChecklistQuestion = checklistQuestions[checklistIndex];
 
   useEffect(() => {
     try {
@@ -215,6 +201,7 @@ export default function AcquisitionFlow() {
           setReference(draft.reference);
           setResumeStage(draft.stage);
           setQuestionIndex(draft.questionIndex);
+          setChecklistIndex(draft.checklistIndex);
         } else {
           keyRef.current = '';
           window.sessionStorage.removeItem(FLOW_STATE_KEY);
@@ -239,12 +226,20 @@ export default function AcquisitionFlow() {
         reference,
         stage: stage === 'contact' ? resumeStage : stage,
         questionIndex,
+        checklistIndex,
         answers,
       })));
     } catch {
       // The server record remains available if browser storage is disabled.
     }
-  }, [answers, questionIndex, reference, resumeStage, stage]);
+  }, [answers, checklistIndex, questionIndex, reference, resumeStage, stage]);
+
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main || stage === 'contact') return;
+    main.scrollTo({ top: 0, behavior: 'instant' });
+    main.querySelector<HTMLElement>('h1[tabindex="-1"]')?.focus({ preventScroll: true });
+  }, [stage, questionIndex, checklistIndex]);
 
   useEffect(() => {
     const updateViewport = () => {
@@ -323,12 +318,13 @@ export default function AcquisitionFlow() {
           website: '',
         }),
       });
-      const result = await response.json() as { error?: string; reference?: string; requestId?: string };
+      const result = await response.json() as { error?: string; reference?: string; requestId?: string; metaEventId?: string | null };
       if (!response.ok || !result.reference || !result.requestId) {
         reportError(result.error || 'Votre demande n’a pas pu être enregistrée. Réessayez.');
         return null;
       }
       setReference(result.reference);
+      metaLeadEventRef.current = result.metaEventId ?? '';
       return result.requestId;
     } catch {
       reportError('La connexion a été interrompue. Votre demande reste sur cette page ; réessayez.');
@@ -354,12 +350,7 @@ export default function AcquisitionFlow() {
     const alreadyHadRequest = Boolean(reference);
     const requestId = await saveRequest(answers);
     if (!requestId) return;
-    if (!alreadyHadRequest) {
-      trackPixelOnce(`acquisition-lead:${requestId}`, () => trackPixel('Lead', {
-        content_name: 'demande_conception',
-        currency: 'USD',
-      }));
-    }
+    if (!alreadyHadRequest && metaLeadEventRef.current) trackSavedMetaLead(metaLeadEventRef.current);
     setStage(resumeStage);
     setError('');
   };
@@ -398,9 +389,10 @@ export default function AcquisitionFlow() {
         nextAnswers.quantity = band.max;
       }
     }
-    setAnswers(nextAnswers);
-    setAwarenessMessage(getSelectedRisk(currentQuestion.id, nextAnswers) || '');
-    if (await saveRequest(nextAnswers)) advance(questionIndex);
+    if (await saveRequest(nextAnswers)) {
+      setAnswers(nextAnswers);
+      advance(questionIndex);
+    }
   };
 
   const skipQuestion = async () => {
@@ -417,12 +409,13 @@ export default function AcquisitionFlow() {
       delete nextAnswers.quantityMode;
       delete nextAnswers.quantityBand;
     }
-    setAnswers(nextAnswers);
-    setAwarenessMessage('');
-    if (await saveRequest(nextAnswers)) advance(questionIndex);
+    if (await saveRequest(nextAnswers)) {
+      setAnswers(nextAnswers);
+      advance(questionIndex);
+    }
   };
 
-  const skipToContact = async () => {
+  const skipRemainingQuestions = async () => {
     if (saving || savingRef.current) return;
     const currentQuestion = questions[questionIndex];
     const nextAnswers: AcquisitionAnswers = {
@@ -440,29 +433,51 @@ export default function AcquisitionFlow() {
         delete nextAnswers.quantityBand;
       }
     });
-    setAnswers(nextAnswers);
-    setAwarenessMessage('');
     if (!await saveRequest(nextAnswers)) return;
+    setAnswers(nextAnswers);
     trackPixelCustom(`Etape${currentQuestion.step}`, { skipped: true });
     setStage('confirmation');
     setResumeStage('confirmation');
   };
 
-  const updateChecklist = async <K extends keyof AcquisitionAnswers>(
-    key: K,
-    value: NonNullable<AcquisitionAnswers[K]>,
-  ) => {
+  const answerChecklist = async (value?: NonNullable<AcquisitionAnswers[ChecklistKey]>) => {
     if (saving || savingRef.current) return;
+    const { key } = currentChecklistQuestion;
     const active = activeAcquisitionAnswers(answers, 'quick');
     const group = key === 'budgetStatus' || key === 'venueStatus' || key === 'providerStatus'
       ? 'preparations' : 'guestPreparation';
-    const nextAnswers = {
-      ...active,
-      [key]: value,
-      skippedSteps: active.skippedSteps?.filter((step) => step !== key && step !== group),
-    };
+    const skippedSteps = (active.skippedSteps ?? []).filter((step) => step !== key && step !== group);
+    const nextAnswers: AcquisitionAnswers = { ...active, skippedSteps };
+    if (value === undefined) {
+      skippedSteps.push(key);
+      delete nextAnswers[key];
+    } else {
+      Object.assign(nextAnswers, { [key]: value });
+    }
+    if (!await saveRequest(nextAnswers)) return;
     setAnswers(nextAnswers);
-    await saveRequest(nextAnswers);
+    if (checklistIndex + 1 < checklistQuestions.length) {
+      setChecklistIndex(checklistIndex + 1);
+    } else {
+      setStage('assessment');
+      setResumeStage('assessment');
+    }
+  };
+
+  const openChecklist = () => {
+    setError('');
+    setStage('checklist');
+    setResumeStage('checklist');
+  };
+
+  const backFromChecklist = () => {
+    setError('');
+    if (checklistIndex > 0) {
+      setChecklistIndex(checklistIndex - 1);
+    } else {
+      setStage('confirmation');
+      setResumeStage('confirmation');
+    }
   };
 
   const completeEvaluation = () => {
@@ -481,29 +496,24 @@ export default function AcquisitionFlow() {
     completeEvaluation();
   };
 
-  const setPlanningInterest = async (interested: boolean): Promise<boolean> => {
-    if (saving || savingRef.current) return false;
+  const savePlanningInterest = async (): Promise<boolean> => {
+    if (saving || savingRef.current || answers.planningInterest === true) return false;
     const nextAnswers: AcquisitionAnswers = {
       ...answers,
-      planningInterest: interested,
+      planningInterest: true,
       skippedSteps: answers.skippedSteps?.filter((step) => step !== 'planning'),
     };
     // Commit the choice only once the same request has been updated successfully.
     // An optional offer error must not prevent finishing an already saved invitation request.
     if (!await saveRequest(nextAnswers, contact, setPlanningError)) return false;
     setAnswers(nextAnswers);
-    setError('');
-    if (!interested) completeEvaluation();
     return true;
   };
 
   const whatsappText = `Bonjour, je souhaite parler de ma demande Eventia ${reference}${estimate?.totalMaxCents != null ? ` (estimation : ${formatAcquisitionUsd(estimate.totalMaxCents)})` : ''}.`;
   const whatsappUrl = `${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(whatsappText)}`;
-  const planningWhatsappUrl = `${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(`Bonjour, ma demande Eventia porte la référence ${reference}. Je souhaite échanger sur mes besoins d’organisation et être informé(e) de votre projet d’outil de planification, de son contenu et de son tarif lorsqu’ils seront précisés.`)}`;
   const currentQuestion = questions[questionIndex];
-  const displayPrice = estimate?.totalMaxCents != null
-    ? formatAcquisitionUsd(estimate.totalMaxCents)
-    : 'À préciser avec notre équipe';
+  const estimateText = estimate?.totalMaxCents != null ? formatAcquisitionUsd(estimate.totalMaxCents) : undefined;
 
   const renderQuestion = (): ReactNode => {
     if (currentQuestion.id === 'quantity') {
@@ -553,25 +563,15 @@ export default function AcquisitionFlow() {
       className="relative flex flex-col overflow-hidden bg-gray-950 text-gray-100"
       style={{ height: `calc(${heightStyle} - 56px)` }}
     >
-      <main className="h-full overflow-y-auto overscroll-contain px-5 pb-36 pt-6 sm:px-8 sm:pt-10">
+      <main ref={mainRef} className="h-full overflow-y-auto overscroll-contain px-5 pb-36 pt-6 sm:px-8 sm:pt-10">
         <div className="mx-auto w-full max-w-xl">
-          {stage !== 'contact' && (
-            <div className="mb-6 flex items-center justify-between border-b border-violet-900/70 pb-4">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-violet-300">Demande de conception</p>
-                <p className="mt-1 text-xs text-gray-400">Eventia · invitations numériques</p>
-              </div>
-              {reference && <span className="rounded-full bg-violet-950 px-3 py-1 text-xs font-semibold text-violet-200">{reference}</span>}
-            </div>
-          )}
-
           {stage === 'contact' && (
             <form id="acquisition-contact" onSubmit={(event) => { event.preventDefault(); void submitContact(); }} aria-describedby="contact-purpose">
-              <h1 className="sr-only">Votre demande</h1>
-              <div className="flex items-center justify-between overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
-                <p className="max-w-[190px] text-sm font-semibold leading-relaxed text-violet-100">On vous accompagne, un pas à la fois.</p>
+              <div className="flex items-center justify-between gap-2 overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
+                <h1 className="text-sm font-bold leading-snug text-violet-100 sm:text-base">Préparons votre invitation de mariage</h1>
                 <StoryArt name="welcome" alt="" className="h-16 w-20 shrink-0 object-contain" />
               </div>
+              <p className="mt-3 text-sm leading-relaxed text-gray-300">Répondez à quelques questions pour estimer le coût de vos invitations et recevoir des conseils adaptés à vos préparatifs.</p>
               {reference && <p className="mt-3 text-sm text-violet-200">Votre évaluation a été retrouvée. Ressaisissez vos coordonnées pour la reprendre.</p>}
               <label className="mt-5 block text-sm font-semibold">
                 Votre nom
@@ -599,150 +599,94 @@ export default function AcquisitionFlow() {
                   className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
                 />
               </label>
-              <p id="contact-purpose" className="mt-5 text-xs leading-relaxed text-gray-300">En continuant, vous demandez à Eventia de vous recontacter sur WhatsApp au sujet de ce projet.</p>
+              <p id="contact-purpose" className="mt-5 text-xs leading-relaxed text-gray-300">Après votre estimation, notre équipe vous contacte sur WhatsApp pour répondre à vos questions. La demande est sans engagement et aucun paiement n’est effectué ici.</p>
               {error && <ErrorMessage>{error}</ErrorMessage>}
-              <p className="mt-5 text-xs leading-relaxed text-gray-500">La mesure Meta évalue les campagnes ; vos coordonnées et réponses ne sont pas envoyées dans ses événements.</p>
+              <p className="mt-5 text-xs leading-relaxed text-gray-500">La mesure publicitaire est facultative. Vous pourrez l’autoriser ou la refuser dans les préférences publicitaires.</p>
             </form>
           )}
 
           {stage === 'questions' && (
-            <section>
-              <button type="button" onClick={() => setQuestionIndex(Math.max(0, questionIndex - 1))} disabled={questionIndex === 0 || saving} className="mb-5 inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-violet-300 disabled:invisible">
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Retour
-              </button>
-              <div className="mb-7">
-                <div className="mb-2 flex justify-between text-xs text-gray-400">
-                  <span>Évaluons votre organisation</span>
-                  <span>Étape {progress} sur 6</span>
-                </div>
-                <div className="h-1 overflow-hidden rounded-full bg-gray-800" role="progressbar" aria-valuenow={progress} aria-valuemin={1} aria-valuemax={6}>
-                  <div className="h-full rounded-full bg-violet-500 transition-[width]" style={{ width: `${progress / 6 * 100}%` }} />
-                </div>
-              </div>
-              <h1 className="text-2xl font-extrabold leading-tight sm:text-3xl">{currentQuestion.title}</h1>
-              <p className="mt-2 text-sm leading-relaxed text-gray-400">{currentQuestion.description}</p>
-              <div className="mt-4 flex min-h-20 items-center justify-between overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/60 to-gray-900/80 pl-4">
-                <p className="text-xs font-semibold text-violet-100/80">On avance à votre rythme.</p>
-                <StoryArt name={currentQuestion.art} alt="" className="h-20 w-24 shrink-0 object-contain" />
-              </div>
-              {awarenessMessage && <AdvisorMessage>{awarenessMessage}</AdvisorMessage>}
-              <div className="mt-6">{renderQuestion()}</div>
-              {error && <ErrorMessage>{error}</ErrorMessage>}
-              {saving && <p className="mt-4 flex items-center gap-2 text-xs text-violet-200"><LoaderCircle className="h-4 w-4 animate-spin" /> Enregistrement de votre réponse…</p>}
-            </section>
+            <QuestionPanel
+              label="Votre mariage"
+              number={questionIndex + 1}
+              total={questions.length}
+              title={currentQuestion.title}
+              art={currentQuestion.art}
+              saving={saving}
+              error={error}
+              onBack={questionIndex > 0 ? () => { setError(''); setQuestionIndex(questionIndex - 1); } : undefined}
+            >
+              {renderQuestion()}
+            </QuestionPanel>
           )}
 
           {stage === 'confirmation' && (
-            <section className="pt-4">
-              <div className="mb-5 flex items-center justify-between overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
-                <p className="max-w-[190px] text-sm font-semibold leading-relaxed text-violet-100">Votre projet prend forme. Gardez cette référence à portée de main.</p>
-                <StoryArt name="envelope" alt="" className="h-20 w-24 object-contain" />
+            <section>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h1 tabIndex={-1} className="text-2xl font-extrabold outline-none sm:text-3xl">Vos invitations</h1>
+                  <p className="mt-2 text-sm text-gray-300">Demande enregistrée · {reference}</p>
+                </div>
+                <StoryArt name="envelope" alt="" className="h-16 w-20 shrink-0 object-contain" />
               </div>
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-violet-500/15 text-violet-300"><Check className="h-6 w-6" /></div>
-              <p className="mt-5 text-xs font-bold uppercase tracking-[0.16em] text-violet-300">Demande enregistrée</p>
-              <h1 className="mt-2 text-3xl font-extrabold">Votre référence : {reference}</h1>
-              {awarenessMessage && <AdvisorMessage>{awarenessMessage}</AdvisorMessage>}
-              <div className="mt-6 rounded-2xl border border-violet-800 bg-violet-950/60 p-5">
+              <div className="mt-5 rounded-2xl border border-violet-800 bg-violet-950/60 p-5">
                 <p className="text-sm text-violet-200">Estimation indicative</p>
-                <p className="mt-2 text-3xl font-extrabold text-white">{displayPrice}</p>
-                <p className="mt-2 text-xs leading-relaxed text-violet-200">Calculée à {PRICE_PER_GUEST_USD.toFixed(2)} $ par invitation, sur la valeur haute de la tranche sélectionnée.</p>
+                <p className="mt-2 text-2xl font-extrabold text-white sm:text-3xl">{estimateText ? `Jusqu’à ${estimateText}` : 'À préciser ensemble'}</p>
+                {estimateText && <p className="mt-2 text-xs leading-relaxed text-violet-200">{formatAcquisitionUsd(PRICE_PER_GUEST_USD * 100)} par invitation, sur le haut de la tranche choisie.</p>}
                 {answers.quantityBand === 'over_300' && <p className="mt-2 text-xs text-violet-200">Pour « Plus de 300 », l’estimation est calculée sur une base de 350 invitations.</p>}
               </div>
-              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mx-auto mt-5 flex min-h-10 w-fit items-center justify-center gap-2 rounded-full border border-[#25D366]/40 bg-[#25D366]/10 px-4 py-2 text-center text-xs font-bold text-[#8df0ad] transition hover:bg-[#25D366]/20">
-                <WhatsAppGlyph className="h-4 w-4" /> Une question ? WhatsApp
+              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full border border-[#25D366]/40 bg-[#25D366]/10 px-4 py-2 text-sm font-bold text-[#8df0ad] transition hover:bg-[#25D366]/20">
+                <WhatsAppGlyph className="h-4 w-4" /> Parler de mon invitation
               </a>
-              <p className="mt-3 text-center text-xs text-gray-400">Le message inclut votre référence {reference}.</p>
               {error && <ErrorMessage>{error}</ErrorMessage>}
             </section>
           )}
 
           {stage === 'checklist' && (
-            <section>
-              <div className="relative overflow-hidden rounded-3xl border border-violet-400/20 bg-gradient-to-br from-violet-950 via-gray-900 to-indigo-950 p-5 shadow-xl shadow-violet-950/20 sm:p-6">
-                <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-14 h-40 w-40 rounded-full bg-violet-500/10 blur-3xl" />
-                <div className="relative flex items-center justify-between gap-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-violet-300">Vos préparatifs</p>
-                    <h1 className="mt-2 text-2xl font-extrabold leading-tight sm:text-3xl">Faites le point sur cinq repères clés.</h1>
-                    <p className="mt-2 max-w-xs text-sm leading-relaxed text-violet-100/80">Budget, lieu, prestataires, liste d’invités et plan de table. Votre résultat résume ces cinq éléments.</p>
-                  </div>
-                  <StoryArt name="customize" alt="" className="h-24 w-24 shrink-0 object-contain sm:h-28 sm:w-28" />
-                </div>
-                <div className="relative mt-5 flex items-center gap-4">
-                  <div
-                    className="grid h-[76px] w-[76px] shrink-0 place-items-center rounded-full p-1 shadow-lg shadow-violet-950/50"
-                    style={{ background: `conic-gradient(#c4b5fd 0 ${checklistProgress}%, rgba(196, 181, 253, 0.18) ${checklistProgress}% 100%)` }}
-                    role="img"
-                    aria-label={`Préparation : ${checklistProgress} pour cent`}
-                  >
-                    <div className="flex h-full w-full flex-col items-center justify-center rounded-full bg-gray-950">
-                      <span className="text-xl font-extrabold leading-none text-white">{checklistProgress}%</span>
-                      <span className="mt-1 text-[9px] font-semibold uppercase tracking-wider text-violet-300">prêt</span>
-                    </div>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="h-2 overflow-hidden rounded-full bg-violet-100/10">
-                      <div className="h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-300 transition-[width]" style={{ width: `${checklistProgress}%` }} />
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-violet-200/80">
-                      <span>{checklistAnsweredCount} sur {checklistQuestions.length} repères renseignés</span>
-                      <span>En cours = ½ point</span>
-                    </div>
-                  </div>
-                </div>
+            <QuestionPanel
+              label="Vos préparatifs"
+              number={checklistIndex + 1}
+              total={checklistQuestions.length}
+              title={currentChecklistQuestion.title}
+              art={currentChecklistQuestion.art}
+              saving={saving}
+              error={error}
+              onBack={backFromChecklist}
+            >
+              <div className="grid gap-2">
+                {currentChecklistQuestion.options.map(({ value, label }) => (
+                  <Choice
+                    key={value}
+                    label={label}
+                    selected={answers[currentChecklistQuestion.key] === value}
+                    onClick={() => void answerChecklist(value)}
+                    disabled={saving}
+                  />
+                ))}
               </div>
-              <div className="mt-6 space-y-3">
-                {checklistQuestions.map((question, index) => {
-                  const Icon = question.icon;
-                  const selectedOption = question.options.find((option) => answers[question.key] === option.value);
-                  return (
-                    <fieldset key={question.key} className={`rounded-2xl border bg-gray-900/75 p-4 shadow-lg shadow-black/10 transition-colors ${selectedOption ? 'border-violet-400/30' : 'border-gray-800'}`}>
-                      <legend className="flex w-full items-center gap-3">
-                        <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${selectedOption ? 'bg-violet-500/15 text-violet-200' : 'bg-gray-800 text-gray-400'}`}>
-                          <Icon className="h-5 w-5" aria-hidden="true" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-[10px] font-bold uppercase tracking-[0.14em] text-violet-300/80">Repère 0{index + 1}</span>
-                          <span className="mt-0.5 block text-sm font-bold leading-snug text-gray-100">{question.title}</span>
-                        </span>
-                        {selectedOption && <span className="rounded-full bg-violet-500/15 px-2.5 py-1 text-[10px] font-bold text-violet-200">{selectedOption.label}</span>}
-                      </legend>
-                      <p className="ml-14 mt-1 text-xs leading-relaxed text-gray-400">{question.description}</p>
-                      <div className="mt-4 grid grid-cols-3 gap-2">
-                        {question.options.map((option) => (
-                          <ReadinessChoice
-                            key={option.value}
-                            label={option.label}
-                            tone={option.tone}
-                            selected={answers[question.key] === option.value}
-                            onClick={() => void updateChecklist(question.key, option.value)}
-                            disabled={saving}
-                          />
-                        ))}
-                      </div>
-                    </fieldset>
-                  );
-                })}
-              </div>
-              <PlanningOverview
-                answers={answers}
-                reference={reference}
-                saving={saving}
-                error={planningError}
-                onInterestChange={setPlanningInterest}
-                whatsappUrl={planningWhatsappUrl}
-              />
-              {error && <ErrorMessage>{error}</ErrorMessage>}
-            </section>
+            </QuestionPanel>
+          )}
+
+          {stage === 'assessment' && (
+            <AcquisitionAssessment
+              assessment={assessment}
+              reference={reference}
+              estimate={estimateText}
+              saving={saving}
+              planningInterest={answers.planningInterest}
+              planningError={planningError}
+              onPlanningInterest={savePlanningInterest}
+              whatsappUrl={whatsappUrl}
+            />
           )}
 
           {stage === 'complete' && (
             <section className="pt-12 text-center">
               <StoryArt name="photos" alt="" className="mx-auto mb-4 h-32 w-40 object-contain" />
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-violet-500/15 text-violet-300"><Check className="h-8 w-8" /></div>
-              <h1 className="mt-5 text-3xl font-extrabold">Votre évaluation est terminée.</h1>
-              <p className="mt-3 text-sm text-gray-300">Votre demande {reference} est enregistrée. Notre équipe pourra vous recontacter sur WhatsApp.</p>
-              {answers.planningInterest === true && <p className="mt-3 text-sm text-violet-200">Votre intérêt pour l’outil de planification est aussi enregistré. Eventia pourra vous informer lorsque l’offre et son tarif seront précisés.</p>}
+              <h1 tabIndex={-1} className="mt-5 text-2xl font-extrabold outline-none sm:text-3xl">Merci ! Votre demande est enregistrée.</h1>
+              <p className="mt-3 text-sm text-gray-300">Référence {reference}. On vous recontacte sur WhatsApp.</p>
+              {answers.planningInterest === true && <p className="mt-3 text-sm text-violet-200">Nous avons aussi noté votre intérêt pour l’outil d’organisation.</p>}
               <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-6 flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-[#25D366] px-5 py-4 font-extrabold text-gray-950">
                 <WhatsAppGlyph className="h-6 w-6" /> Écrire à Eventia sur WhatsApp
               </a>
@@ -759,29 +703,77 @@ export default function AcquisitionFlow() {
           <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
             {stage === 'contact' && (
               <button type="submit" form="acquisition-contact" disabled={saving} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-60">
-                {saving ? <><LoaderCircle className="h-4 w-4 animate-spin" /> Enregistrement…</> : <>{reference ? 'Reprendre mon évaluation' : 'Enregistrer ma demande et continuer'} <ArrowRight className="h-4 w-4" /></>}
+                {saving ? <><LoaderCircle className="h-4 w-4 animate-spin" /> Enregistrement…</> : <>{reference ? 'Reprendre ma demande' : 'Envoyer ma demande'} <ArrowRight className="h-4 w-4" /></>}
               </button>
             )}
             {stage === 'questions' && (
               <div className="grid grid-cols-2 gap-2">
                 <button type="button" onClick={() => void skipQuestion()} disabled={saving} className="min-h-12 rounded-xl border border-gray-700 px-3 text-sm font-semibold text-gray-200 disabled:opacity-50">Passer</button>
-                <button type="button" onClick={() => void skipToContact()} disabled={saving} className="min-h-12 rounded-xl bg-violet-700 px-3 text-sm font-bold text-white disabled:opacity-50">Passer au contact</button>
+                <button type="button" onClick={() => void skipRemainingQuestions()} disabled={saving} className="min-h-12 rounded-xl bg-violet-700 px-3 text-sm font-bold text-white disabled:opacity-50">Passer le reste</button>
               </div>
             )}
             {stage === 'confirmation' && (
-              <button type="button" onClick={() => { setStage('checklist'); setResumeStage('checklist'); }} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-3 text-base font-extrabold text-white shadow-lg shadow-violet-950/60 transition hover:brightness-110">
-                Continuer vers ma checklist <ArrowRight className="h-5 w-5" />
+              <button type="button" onClick={openChecklist} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-3 text-base font-extrabold text-white shadow-lg shadow-violet-950/60 transition hover:brightness-110">
+                Faire le point sur mes préparatifs <ArrowRight className="h-5 w-5" />
               </button>
             )}
             {stage === 'checklist' && (
-              <button type="button" onClick={finish} disabled={saving || Boolean(error)} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">
-                Terminer mon évaluation <Check className="h-4 w-4" />
+              <button type="button" onClick={() => void answerChecklist()} disabled={saving} className="min-h-12 rounded-xl border border-gray-700 px-3 text-sm font-semibold text-gray-200 disabled:opacity-50">
+                Passer
               </button>
+            )}
+            {stage === 'assessment' && (
+              <div className="flex items-stretch gap-2">
+                <button type="button" onClick={openChecklist} disabled={saving} className="inline-flex min-h-12 items-center gap-1 rounded-xl px-3 text-sm font-semibold text-violet-200 disabled:opacity-50">
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Retour
+                </button>
+                <button type="button" onClick={finish} disabled={saving || Boolean(error)} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-violet-400/35 px-3 text-sm font-bold text-violet-100 disabled:opacity-50">
+                  Terminer ma demande <Check className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
             )}
           </div>
         </footer>
       )}
     </div>
+  );
+}
+
+function QuestionPanel({ label, number, total, title, art, saving, error, onBack, children }: {
+  label: string;
+  number: number;
+  total: number;
+  title: string;
+  art: QuestionArt;
+  saving: boolean;
+  error: string;
+  onBack?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section>
+      {onBack && (
+        <button type="button" onClick={onBack} disabled={saving} className="mb-4 inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-violet-200 disabled:opacity-50">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Retour
+        </button>
+      )}
+      <div className="mb-5">
+        <div className="mb-2 flex justify-between text-xs text-gray-300">
+          <span>{label}</span>
+          <span>{number} sur {total}</span>
+        </div>
+        <div className="h-1 overflow-hidden rounded-full bg-gray-800" role="progressbar" aria-label={label} aria-valuenow={number} aria-valuemin={1} aria-valuemax={total}>
+          <div className="h-full rounded-full bg-violet-500 transition-[width]" style={{ width: `${number / total * 100}%` }} />
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/60 to-gray-900/80 px-4 py-2">
+        <h1 tabIndex={-1} className="min-w-0 text-lg font-extrabold leading-snug outline-none sm:text-2xl">{title}</h1>
+        <StoryArt name={art} alt="" className="h-14 w-16 shrink-0 object-contain" />
+      </div>
+      <div className="mt-5">{children}</div>
+      {error && <ErrorMessage>{error}</ErrorMessage>}
+      {saving && <p role="status" className="mt-3 flex items-center gap-2 text-xs text-violet-200"><LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> Enregistrement…</p>}
+    </section>
   );
 }
 
@@ -806,40 +798,10 @@ function OptionChoices<T extends string | boolean>({ options, selected, onSelect
   );
 }
 
-function ReadinessChoice({ label, tone, selected, onClick, disabled }: {
-  label: string;
-  tone: 'ready' | 'progress' | 'todo';
-  selected: boolean;
-  onClick: () => void;
-  disabled: boolean;
-}) {
-  const selectedStyle = {
-    ready: 'border-violet-300 bg-violet-500/20 text-violet-100',
-    progress: 'border-amber-300/70 bg-amber-400/10 text-amber-100',
-    todo: 'border-gray-500 bg-gray-800 text-gray-100',
-  }[tone];
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-pressed={selected}
-      className={`flex min-h-11 items-center justify-center gap-1 rounded-xl border px-1.5 text-[10px] font-bold transition-all disabled:cursor-wait disabled:opacity-50 sm:px-2 sm:text-xs ${
-        selected ? `${selectedStyle} shadow-sm` : 'border-gray-700 bg-gray-950/70 text-gray-400 hover:border-violet-500/70 hover:text-gray-100'
-      }`}
-    >
-      {selected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-      <span>{label}</span>
-    </button>
-  );
-}
-
-function Choice({ label, selected, onClick, compact = false, disabled = false }: {
+function Choice({ label, selected, onClick, disabled = false }: {
   label: string;
   selected: boolean;
   onClick: () => void;
-  compact?: boolean;
   disabled?: boolean;
 }) {
   return (
@@ -849,41 +811,11 @@ function Choice({ label, selected, onClick, compact = false, disabled = false }:
       disabled={disabled}
       aria-pressed={selected}
       className={`flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border px-3 text-left text-sm font-semibold transition-colors disabled:opacity-50 ${
-        compact ? 'min-h-10 px-2 text-xs' : ''
-      } ${selected ? 'border-violet-400 bg-violet-950 text-violet-100' : 'border-gray-700 bg-gray-900 text-gray-100 hover:border-violet-600'}`}
+        selected ? 'border-violet-400 bg-violet-950 text-violet-100' : 'border-gray-700 bg-gray-900 text-gray-100 hover:border-violet-600'}`}
     >
       <span>{label}</span>
       {selected && <Check className="h-4 w-4 shrink-0 text-violet-300" aria-hidden="true" />}
     </button>
-  );
-}
-
-function AdvisorAvatar({ size = 'small' }: { size?: 'small' | 'large' }) {
-  const dimensions = size === 'large' ? 'h-12 w-12' : 'h-10 w-10';
-
-  return (
-    <span
-      role="img"
-      aria-label="Conseiller Eventia"
-      className={`${dimensions} shrink-0 rounded-full border-2 border-violet-300/70 bg-violet-950 shadow-md shadow-violet-950/40`}
-      style={{
-        backgroundImage: 'url(/storyset/welcome.png)',
-        backgroundPosition: '45% 21%',
-        backgroundSize: '500%',
-      }}
-    />
-  );
-}
-
-function AdvisorMessage({ children }: { children: ReactNode }) {
-  return (
-    <div role="status" className="mt-4 flex items-center gap-3">
-      <AdvisorAvatar />
-      <div className="relative min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-amber-300/25 bg-amber-400/10 px-4 py-3 text-sm leading-relaxed text-amber-100">
-        <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-amber-200/75">Conseil Eventia</p>
-        {children}
-      </div>
-    </div>
   );
 }
 

@@ -8,6 +8,7 @@ import { isSupabaseReady } from '@/config/supabase';
 import { getEventBySlug } from '@/data/events';
 import { fetchGuestLimitBySlug } from '@/lib/events/store';
 import { isFreeGuestTier } from '@/lib/pricing/tier';
+import { trackMetaContact } from '@/lib/analytics/pixel';
 import {
   adminContactMessage,
   adminWhatsAppDigits,
@@ -27,6 +28,7 @@ export function openAdminWhatsApp(message: string, phone: string) {
   const url = whatsAppChatUrl(phone, message);
   if (!url) return false;
   window.open(url, '_blank', 'noopener,noreferrer');
+  trackMetaContact();
   return true;
 }
 

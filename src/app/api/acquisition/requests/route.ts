@@ -6,6 +6,13 @@ import { activeAcquisitionAnswers, acquisitionSubmissionSchema, quantityInputFro
 import { calculateAcquisitionEstimate, ACQUISITION_PRICE_VERSION } from '@/lib/acquisition/pricing';
 import { normalizeAcquisitionPhone } from '@/lib/acquisition/phone';
 import { requireAcquisitionAdmin } from '@/lib/acquisition/server';
+import {
+  getMetaConsentId,
+  getMetaServiceClient,
+  metaSourceUrl,
+  metaUserFromRequest,
+  scheduleMetaDelivery,
+} from '@/lib/meta/server';
 
 const requestBodyLimit = 24 * 1024;
 const searchSchema = z.object({
@@ -119,7 +126,7 @@ export async function POST(request: Request) {
 
   try {
     const { supabase } = await createClient();
-    const { data, error } = await supabase.rpc('submit_acquisition_request', {
+    const submission = {
       p_idempotency_key: parsed.data.idempotencyKey,
       p_full_name: parsed.data.contact.name,
       p_phone: parsed.data.contact.phone,
@@ -132,7 +139,34 @@ export async function POST(request: Request) {
       p_provisional: estimate.provisional,
       p_utm: parsed.data.utm,
       p_website: parsed.data.website || '',
-    });
+    };
+    const metaClient = getMetaServiceClient();
+    let submitResult;
+    if (metaClient) {
+      try {
+        const consentId = getMetaConsentId(request);
+        const withMeta = await metaClient.rpc('submit_acquisition_request_with_meta', {
+          ...submission,
+          p_consent_id: consentId ?? null,
+          p_meta: consentId ? {
+            sourceUrl: metaSourceUrl(request, '/demande'),
+            user: metaUserFromRequest(request, parsed.data.contact.phone),
+          } : {},
+        });
+        if (withMeta.error) {
+          console.error('Meta acquisition submission failed; saving the request without Meta attribution.', withMeta.error);
+          submitResult = await supabase.rpc('submit_acquisition_request', submission);
+        } else {
+          submitResult = withMeta;
+        }
+      } catch (error) {
+        console.error('Meta acquisition submission failed; saving the request without Meta attribution.', error);
+        submitResult = await supabase.rpc('submit_acquisition_request', submission);
+      }
+    } else {
+      submitResult = await supabase.rpc('submit_acquisition_request', submission);
+    }
+    const { data, error } = submitResult;
 
     if (error) {
       if (error.message.includes('rate_limited')) {
@@ -145,11 +179,13 @@ export async function POST(request: Request) {
     if (!submitted?.request_id || !submitted?.request_reference) {
       return NextResponse.json({ error: 'La confirmation de réception est indisponible. Réessayez sans fermer cette page.' }, { status: 503 });
     }
+    if (typeof submitted.meta_event_id === 'string') scheduleMetaDelivery([submitted.meta_event_id]);
 
     return NextResponse.json({
       requestId: submitted.request_id,
       reference: submitted.request_reference,
       priceVersion: ACQUISITION_PRICE_VERSION,
+      metaEventId: submitted.meta_event_id ?? null,
     }, { status: 201 });
   } catch {
     return NextResponse.json({ error: 'La connexion à la base a échoué. Vos réponses sont conservées ; réessayez.' }, { status: 503 });

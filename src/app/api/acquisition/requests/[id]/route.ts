@@ -1,17 +1,26 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { acquisitionMutationOriginResponse, requireAcquisitionAdmin } from '@/lib/acquisition/server';
+import { scheduleMetaDelivery } from '@/lib/meta/server';
 
 const uuidSchema = z.string().uuid();
 const updateSchema = z.object({
   commercialStatus: z.enum(['new', 'contacted', 'discussion', 'accepted', 'lost']).optional(),
   productionStatus: z.enum(['not_started', 'draft_presented', 'in_design', 'finalized']).optional(),
   paymentStatus: z.enum(['not_received', 'deposit_received', 'paid']).optional(),
+  paymentReceivedCents: z.number().int().positive().max(2_147_483_647).nullable().optional(),
+  paymentCurrency: z.enum(['USD', 'CDF']).nullable().optional(),
   assignedTo: z.string().uuid().nullable().optional(),
   followUpAt: z.string().datetime().nullable().optional(),
   note: z.string().trim().max(2000).optional(),
 }).strict().refine((value) => Object.values(value).some((item) => item !== undefined && item !== ''), {
   message: 'Aucune modification à enregistrer.',
+}).refine(({ paymentReceivedCents, paymentCurrency, paymentStatus }) => {
+  if (paymentReceivedCents === undefined) return paymentCurrency === undefined;
+  if (paymentReceivedCents === null) return paymentCurrency === null;
+  return typeof paymentCurrency === 'string' && (paymentStatus === undefined || paymentStatus === 'paid');
+}, {
+  message: 'Le montant et la devise sont nécessaires pour enregistrer un paiement soldé.',
 });
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -28,7 +37,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
   const { data, error } = await supabase
     .from('service_requests')
-    .select('id, lead_id, mode, brief, price_version, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional, commercial_status, production_status, payment_status, assigned_to, follow_up_at, submitted_at, lead:acquisition_leads!service_requests_lead_id_fkey(full_name, phone, phone_e164)')
+    .select('id, lead_id, mode, brief, price_version, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional, commercial_status, production_status, payment_status, payment_received_cents, payment_currency, assigned_to, follow_up_at, submitted_at, lead:acquisition_leads!service_requests_lead_id_fkey(full_name, phone, phone_e164)')
     .eq('id', id)
     .maybeSingle();
   if (error) return NextResponse.json({ error: 'Impossible de charger cette demande.' }, { status: 503 });
@@ -71,6 +80,10 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     ...(statusChanges.commercialStatus !== undefined ? { commercial_status: statusChanges.commercialStatus } : {}),
     ...(statusChanges.productionStatus !== undefined ? { production_status: statusChanges.productionStatus } : {}),
     ...(statusChanges.paymentStatus !== undefined ? { payment_status: statusChanges.paymentStatus } : {}),
+    ...(statusChanges.paymentReceivedCents !== undefined ? {
+      payment_received_cents: statusChanges.paymentReceivedCents,
+      payment_currency: statusChanges.paymentCurrency,
+    } : {}),
     ...(statusChanges.assignedTo !== undefined ? { assigned_to: statusChanges.assignedTo } : {}),
     ...(statusChanges.followUpAt !== undefined ? { follow_up_at: statusChanges.followUpAt } : {}),
   };
@@ -79,9 +92,11 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     p_changes: changes,
     p_note: note?.trim() || null,
   });
+  if (error?.code === '22023') return NextResponse.json({ error: 'Vérifiez les informations à enregistrer.' }, { status: 400 });
   if (error) return NextResponse.json({ error: 'Impossible d’enregistrer le suivi de cette demande.' }, { status: 503 });
   if (data !== true) return NextResponse.json({ error: 'Demande introuvable.' }, { status: 404 });
 
+  try { scheduleMetaDelivery(); } catch { /* The follow-up was already saved. */ }
   return NextResponse.json({ ok: true });
 }
 

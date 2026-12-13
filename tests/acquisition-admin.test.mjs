@@ -71,6 +71,7 @@ function fixture({ role = 'super_admin', signedIn = true, missing = false, datab
     'next/server': { NextResponse: Response },
     '@/config/supabase': { isSupabaseReady: () => true },
     '@/lib/supabase/server': { createClient: async () => ({ supabase, user: signedIn ? { id: userId } : null }) },
+    '@/lib/meta/server': { scheduleMetaDelivery: () => calls.push({ scheduledMetaDelivery: true }) },
   };
   const cache = new Map();
   const detail = loadTs('src/app/api/acquisition/requests/[id]/route.ts', mocks, cache);
@@ -133,6 +134,38 @@ test('follow-up updates still require admin authorization and validated statuses
   assert.equal((await f.detail.PATCH(f.request('PATCH', { body: { commercialStatus: 'invalid' } }), f.context)).status, 400);
   assert.equal((await f.detail.PATCH(f.request('PATCH', { body: { commercialStatus: 'lost', note: 'Demande retirée' } }), f.context)).status, 200);
   assert.deepEqual(f.calls.find((call) => call.rpc)?.args, { p_request_id: requestId, p_changes: { commercial_status: 'lost' }, p_note: 'Demande retirée' });
+});
+
+test('manual payments accept a complete settled amount pair and preserve legacy status-only updates', async () => {
+  const f = fixture();
+  for (const body of [
+    { paymentStatus: 'paid', paymentReceivedCents: 0, paymentCurrency: 'USD' },
+    { paymentStatus: 'paid', paymentReceivedCents: 100.5, paymentCurrency: 'USD' },
+    { paymentStatus: 'paid', paymentReceivedCents: 2_147_483_648, paymentCurrency: 'USD' },
+    { paymentStatus: 'paid', paymentReceivedCents: 1500 },
+    { paymentStatus: 'paid', paymentCurrency: 'USD' },
+    { paymentStatus: 'paid', paymentReceivedCents: 1500, paymentCurrency: 'US' },
+    { paymentStatus: 'deposit_received', paymentReceivedCents: 1500, paymentCurrency: 'USD' },
+  ]) {
+    assert.equal((await f.detail.PATCH(f.request('PATCH', { body }), f.context)).status, 400);
+  }
+  assert.deepEqual(f.calls, []);
+
+  for (const body of [
+    { paymentStatus: 'paid', paymentReceivedCents: 3050, paymentCurrency: 'CDF' },
+    { paymentStatus: 'paid' },
+    { paymentStatus: 'paid', paymentReceivedCents: null, paymentCurrency: null },
+  ]) {
+    assert.equal((await f.detail.PATCH(f.request('PATCH', { body }), f.context)).status, 200);
+  }
+  assert.deepEqual(f.calls.filter((call) => call.rpc).map((call) => call.args.p_changes), [
+    { payment_status: 'paid', payment_received_cents: 3050, payment_currency: 'CDF' },
+    { payment_status: 'paid' },
+    { payment_status: 'paid', payment_received_cents: null, payment_currency: null },
+  ]);
+  assert.deepEqual(f.calls.filter((call) => call.rpc || call.scheduledMetaDelivery).map((call) => call.rpc ?? 'delivery'), [
+    'update_acquisition_request', 'delivery', 'update_acquisition_request', 'delivery', 'update_acquisition_request', 'delivery',
+  ]);
 });
 
 test('server pagination reaches requests beyond the first hundred', async () => {

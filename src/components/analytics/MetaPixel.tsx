@@ -1,45 +1,202 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { initializePixel, PIXEL_ID, trackPixel, trackPixelCustom } from '@/lib/analytics/pixel';
+import {
+  clearMetaCookies,
+  configureMetaPixel,
+  hasGlobalPrivacyControl,
+  hasLocalMetaOptOut,
+  hasPendingMetaRevocation,
+  isMetaConsentStorageEvent,
+  notifyMetaConsentChanged,
+  setMetaConsent,
+  setMetaRevocationPending,
+  trackMetaContact,
+  trackMetaNavigation,
+  writeMetaOptOut,
+} from '@/lib/analytics/pixel';
+import { TEAM_WHATSAPP_URL } from '@/constants/contact';
+import { isMetaCommercialPath } from '@/lib/meta/web';
 
-function clickEventFor(link: HTMLAnchorElement): (() => void) | null {
-  const href = link.getAttribute('href') || '';
-  if (/wa\.me|api\.whatsapp\.com/.test(href)) return () => trackPixel('Contact', { channel: 'whatsapp' });
-  if (href.startsWith('/pricing')) return () => trackPixel('InitiateCheckout', { content_name: 'offres' });
-  if (href.startsWith('/exemples')) return () => trackPixelCustom('ViewGallery');
-  if (href.startsWith('/e/') && ['/', '/exemples'].includes(window.location.pathname)) return () => trackPixelCustom('ViewExample');
-  if (href.startsWith('/create/')) return () => trackPixelCustom('StartCreation');
-  return null;
+type ConsentStatus = 'unknown' | 'granted' | 'denied';
+type ConsentResponse = { status: ConsentStatus; enabled?: boolean };
+
+async function readConsent(granted?: boolean): Promise<ConsentResponse> {
+  const response = await fetch('/api/meta/consent', granted === undefined
+    ? { cache: 'no-store' }
+    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ granted }) });
+  if (!response.ok) throw new Error('Consentement indisponible');
+  const data = await response.json() as ConsentResponse;
+  if (!['unknown', 'granted', 'denied'].includes(data.status)) throw new Error('Réponse inattendue');
+  return data;
 }
 
-export default function MetaPixel() {
+function isTeamWhatsAppLink(link: HTMLAnchorElement) {
+  try {
+    const expected = new URL(TEAM_WHATSAPP_URL);
+    const target = new URL(link.href);
+    return target.origin === expected.origin && target.pathname === expected.pathname;
+  } catch {
+    return false;
+  }
+}
+
+export default function MetaPixel({ pixelId }: { pixelId: string }) {
   const pathname = usePathname();
+  const eligible = /^\d{5,20}$/.test(pixelId) && isMetaCommercialPath(pathname);
+  const [status, setStatus] = useState<ConsentStatus>('unknown');
+  const [enabled, setEnabled] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  const [gpc, setGpc] = useState(false);
+  const revision = useRef(0);
+  const mutating = useRef(false);
+  const details = useRef<HTMLDetailsElement>(null);
 
-  useEffect(() => {
-    let active = true;
-    const initialize = () => {
-      if (!active || !PIXEL_ID) return;
-      initializePixel();
-      trackPixel('PageView');
-    };
-    initialize();
-    return () => {
-      active = false;
-    };
-  }, [pathname]);
-
-  useEffect(() => {
-    if (!PIXEL_ID) return;
-    const onClick = (event: MouseEvent) => {
-      const target = event.target as Element | null;
-      const link = target?.closest?.('a');
-      if (link instanceof HTMLAnchorElement) clickEventFor(link)?.();
-    };
-    document.addEventListener('click', onClick, { capture: true });
-    return () => document.removeEventListener('click', onClick, { capture: true });
+  const applyConsent = useCallback((data: ConsentResponse) => {
+    const gpc = hasGlobalPrivacyControl();
+    const denied = gpc || hasLocalMetaOptOut();
+    const status = denied ? 'denied' : data.status;
+    setGpc(gpc);
+    setEnabled(data.enabled !== false);
+    setStatus(status);
+    setMetaConsent(data.enabled !== false && status === 'granted');
+    if (status === 'denied') clearMetaCookies();
+    trackMetaNavigation(window.location.pathname);
   }, []);
 
-  return null;
+  useEffect(() => {
+    configureMetaPixel(pixelId);
+    // Run on every route, including private pages, so previously enabled SDK tracking is revoked.
+    trackMetaNavigation(pathname);
+  }, [pathname, pixelId, status, enabled]);
+
+  useEffect(() => {
+    if (!eligible) {
+      setMetaConsent(false);
+      return;
+    }
+    let active = true;
+    let retriedRevocation = false;
+    const refresh = async () => {
+      if (mutating.current) return;
+      const request = ++revision.current;
+      try {
+        if (hasGlobalPrivacyControl() && !hasLocalMetaOptOut()) {
+          writeMetaOptOut(true);
+          setMetaRevocationPending(true);
+        }
+        const retry = !retriedRevocation && hasPendingMetaRevocation();
+        if (retry) retriedRevocation = true;
+        const data = await readConsent(retry ? false : undefined);
+        if (active && request === revision.current) {
+          if (retry && data.status === 'denied') setMetaRevocationPending(false);
+          applyConsent(data);
+        }
+      } catch {
+        if (active && request === revision.current) {
+          setMetaConsent(false);
+          setStatus(hasLocalMetaOptOut() || hasGlobalPrivacyControl() ? 'denied' : 'unknown');
+          setGpc(hasGlobalPrivacyControl());
+          setEnabled(true);
+        }
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (!isMetaConsentStorageEvent(event)) return;
+      setMetaConsent(false);
+      void refresh();
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (hasGlobalPrivacyControl() || hasLocalMetaOptOut()) setMetaConsent(false);
+      void refresh();
+    };
+    void refresh();
+    window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', onVisible);
+      setMetaConsent(false);
+    };
+  }, [applyConsent, eligible]);
+
+  useEffect(() => {
+    if (!eligible) return;
+    const onClick = (event: MouseEvent) => {
+      if (!event.isTrusted || event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (target instanceof HTMLAnchorElement && isTeamWhatsAppLink(target)) trackMetaContact();
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, [eligible]);
+
+  const chooseConsent = async (granted: boolean) => {
+    if (mutating.current || (granted && hasGlobalPrivacyControl())) return;
+    mutating.current = true;
+    const request = ++revision.current;
+    setSaving(true);
+    setError(false);
+    if (!granted) {
+      writeMetaOptOut(true);
+      setMetaRevocationPending(true);
+      setStatus('denied');
+      notifyMetaConsentChanged();
+    }
+    try {
+      const data = await readConsent(granted);
+      if (request !== revision.current) return;
+      if (granted && data.status === 'granted' && data.enabled !== false && !hasGlobalPrivacyControl()) {
+        writeMetaOptOut(false);
+        setMetaRevocationPending(false);
+      } else if (!granted && data.status === 'denied') {
+        setMetaRevocationPending(false);
+      }
+      applyConsent(data);
+      notifyMetaConsentChanged();
+      if (details.current) details.current.open = false;
+    } catch {
+      if (request === revision.current) {
+        setMetaConsent(false);
+        setError(true);
+      }
+    } finally {
+      mutating.current = false;
+      setSaving(false);
+    }
+  };
+
+  if (!eligible || !enabled) return null;
+
+  const buttonClass = 'min-h-10 rounded-lg border border-violet-200 px-3 py-1.5 text-xs font-semibold text-violet-950 hover:bg-violet-50 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-50 dark:border-violet-800 dark:text-violet-100 dark:hover:bg-violet-950';
+
+  return (
+    <details
+      ref={details}
+      className="fixed bottom-24 left-3 z-40 max-w-[calc(100vw-1.5rem)] rounded-xl border border-gray-200 bg-white text-gray-800 shadow-sm sm:left-5 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+    >
+      <summary className="cursor-pointer rounded-xl px-3 py-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-violet-500">
+        Mes choix de mesure publicitaire
+      </summary>
+      <div className="max-w-[22rem] space-y-3 border-t border-gray-200 p-3 text-xs leading-relaxed dark:border-gray-700">
+        {gpc ? (
+          <p>La mesure publicitaire est désactivée selon le signal de confidentialité de votre navigateur.</p>
+        ) : (
+          <>
+            <p>Si vous l’autorisez, Eventia envoie à Meta la page consultée, votre adresse IP, des informations sur votre navigateur et, s’ils existent, les cookies Meta. Pour mesurer une demande ou un paiement, votre numéro peut être transmis sous forme hachée. Le hachage le rend moins directement lisible, mais pas anonyme. Vos réponses détaillées au formulaire ne sont pas envoyées.</p>
+            <p role="status">{status === 'granted' ? 'Mesure activée. Vous pouvez retirer votre accord ici.' : status === 'denied' ? 'Mesure refusée.' : 'Ce choix est facultatif.'}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className={buttonClass} disabled={saving} onClick={() => void chooseConsent(true)}>Autoriser la mesure</button>
+              <button type="button" className={buttonClass} disabled={saving} onClick={() => void chooseConsent(false)}>Refuser</button>
+            </div>
+          </>
+        )}
+        {error && <p role="alert">Le choix n’a pas pu être confirmé. Réessayez dans un instant.</p>}
+      </div>
+    </details>
+  );
 }

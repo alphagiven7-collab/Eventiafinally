@@ -15,6 +15,7 @@ import { ThemeToggle } from '@/providers/theme-toggle';
 import { useAuth } from '@/providers/auth-provider';
 import { adminPaymentMessage, whatsAppChatUrl } from '@/lib/whatsapp/admin-contact';
 import { useAdminWhatsApp } from '@/components/account/FreeWhatsAppButton';
+import { trackMetaContact } from '@/lib/analytics/pixel';
 
 export default function PricingPage() {
   const { user } = useAuth();
@@ -33,6 +34,7 @@ export default function PricingPage() {
       return;
     }
     window.open(url, '_blank', 'noopener,noreferrer');
+    trackMetaContact();
   };
 
   return (

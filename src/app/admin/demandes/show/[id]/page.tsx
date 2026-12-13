@@ -31,6 +31,8 @@ type AcquisitionRequest = {
   commercial_status: string;
   production_status: string;
   payment_status: string;
+  payment_received_cents: number | null;
+  payment_currency: string | null;
   assigned_to: string | null;
   follow_up_at: string | null;
   submitted_at: string;
@@ -55,6 +57,10 @@ const paymentOptions = [
   { value: 'deposit_received', label: 'Acompte reçu' },
   { value: 'paid', label: 'Soldé' },
 ];
+const paymentCurrencyOptions = [
+  { value: 'USD', label: 'USD · Dollar américain' },
+  { value: 'CDF', label: 'CDF · Franc congolais' },
+];
 function leadOf(value: AcquisitionRequest['lead']): Lead | null {
   return Array.isArray(value) ? value[0] || null : value;
 }
@@ -63,6 +69,13 @@ function safeDateInput(value: string | null): string {
   if (!value) return '';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+}
+
+function parseReceivedAmount(value: string): number | null {
+  const match = /^(\d{1,8})(?:[.,](\d{1,2}))?$/.exec(value.trim());
+  if (!match) return null;
+  const cents = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+  return cents > 0 && cents <= 2_147_483_647 ? cents : null;
 }
 
 export default function AcquisitionRequestDetailsPage() {
@@ -75,6 +88,8 @@ export default function AcquisitionRequestDetailsPage() {
   const [commercialStatus, setCommercialStatus] = useState('new');
   const [productionStatus, setProductionStatus] = useState('not_started');
   const [paymentStatus, setPaymentStatus] = useState('not_received');
+  const [paymentReceived, setPaymentReceived] = useState('');
+  const [paymentCurrency, setPaymentCurrency] = useState<string>();
   const [assignedTo, setAssignedTo] = useState<string | null>(null);
   const [followUpAt, setFollowUpAt] = useState('');
   const [note, setNote] = useState('');
@@ -101,6 +116,8 @@ export default function AcquisitionRequestDetailsPage() {
       setCommercialStatus(record.commercial_status);
       setProductionStatus(record.production_status);
       setPaymentStatus(record.payment_status);
+      setPaymentReceived(record.payment_received_cents == null ? '' : (record.payment_received_cents / 100).toFixed(2).replace('.', ','));
+      setPaymentCurrency(record.payment_currency || undefined);
       setAssignedTo(record.assigned_to);
       setFollowUpAt(safeDateInput(record.follow_up_at));
     } catch (reason) {
@@ -121,6 +138,19 @@ export default function AcquisitionRequestDetailsPage() {
 
   const save = async () => {
     if (!request || savePending.current) return;
+    let paymentChanges: { paymentReceivedCents?: number | null; paymentCurrency?: string | null } = {};
+    if (paymentStatus === 'paid') {
+      if (paymentReceived.trim() || paymentCurrency) {
+        const cents = parseReceivedAmount(paymentReceived);
+        if (cents === null || (paymentCurrency !== 'USD' && paymentCurrency !== 'CDF')) {
+          setError('Indiquez un montant encaissé positif avec au plus deux décimales et choisissez la devise, ou laissez les deux champs vides.');
+          return;
+        }
+        paymentChanges = { paymentReceivedCents: cents, paymentCurrency };
+      } else if (request.payment_received_cents != null && request.payment_currency) {
+        paymentChanges = { paymentReceivedCents: null, paymentCurrency: null };
+      }
+    }
     savePending.current = true;
     setSaving(true);
     setError('');
@@ -132,6 +162,7 @@ export default function AcquisitionRequestDetailsPage() {
           commercialStatus,
           productionStatus,
           paymentStatus,
+          ...paymentChanges,
           assignedTo,
           followUpAt: followUpAt ? new Date(`${followUpAt}T12:00:00.000Z`).toISOString() : null,
           ...(note.trim() ? { note: note.trim() } : {}),
@@ -217,6 +248,19 @@ export default function AcquisitionRequestDetailsPage() {
           <label>État commercial<Select value={commercialStatus} onChange={setCommercialStatus} options={commercialOptions} style={{ display: 'block', marginTop: 6, width: '100%' }} /></label>
           <label>Production<Select value={productionStatus} onChange={setProductionStatus} options={productionOptions} style={{ display: 'block', marginTop: 6, width: '100%' }} /></label>
           <label>Paiement<Select value={paymentStatus} onChange={setPaymentStatus} options={paymentOptions} style={{ display: 'block', marginTop: 6, width: '100%' }} /></label>
+          {paymentStatus === 'paid' && (
+            <>
+              <label>
+                Total réellement encaissé (facultatif)
+                <Input value={paymentReceived} onChange={(event) => setPaymentReceived(event.target.value)} inputMode="decimal" maxLength={11} aria-describedby="payment-total-help" style={{ display: 'block', marginTop: 6 }} />
+                <Typography.Text id="payment-total-help" type="secondary">Somme reçue, acomptes et solde compris. L’estimation est indiquée séparément.</Typography.Text>
+              </label>
+              <label>
+                Devise du paiement (facultatif)
+                <Select allowClear value={paymentCurrency} onChange={setPaymentCurrency} options={paymentCurrencyOptions} placeholder="Choisir la devise" aria-label="Devise du paiement" style={{ display: 'block', marginTop: 6, width: '100%' }} />
+              </label>
+            </>
+          )}
           <label>Responsable<Select allowClear value={assignedTo || undefined} onChange={(value) => setAssignedTo(value || null)} options={assignees.map((person) => ({ value: person.id, label: person.full_name || person.email || person.id }))} placeholder="Non attribué" style={{ display: 'block', marginTop: 6, width: '100%' }} /></label>
           <label>Prochaine relance<Input type="date" value={followUpAt} onChange={(event) => setFollowUpAt(event.target.value)} style={{ display: 'block', marginTop: 6 }} /></label>
         </div>

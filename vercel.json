@@ -3,5 +3,11 @@
     "deploymentEnabled": {
       "main": true
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/meta/dispatch",
+      "schedule": "0 8 * * *"
+    }
+  ]
 }

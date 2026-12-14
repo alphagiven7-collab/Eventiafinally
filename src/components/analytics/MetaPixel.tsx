@@ -50,6 +50,7 @@ export default function MetaPixel({ pixelId }: { pixelId: string }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   const [gpc, setGpc] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   const revision = useRef(0);
   const mutating = useRef(false);
   const details = useRef<HTMLDetailsElement>(null);
@@ -173,30 +174,57 @@ export default function MetaPixel({ pixelId }: { pixelId: string }) {
   if (!eligible || !enabled) return null;
 
   const buttonClass = 'min-h-10 rounded-lg border border-violet-200 px-3 py-1.5 text-xs font-semibold text-violet-950 hover:bg-violet-50 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-50 dark:border-violet-800 dark:text-violet-100 dark:hover:bg-violet-950';
+  const showConsentBanner = !gpc && (status === 'unknown' || error);
+  const disclosure = 'Si vous l’autorisez, Eventia envoie à Meta la page consultée, votre adresse IP, des informations sur votre navigateur et, s’ils existent, les cookies Meta. Pour mesurer une demande ou un paiement, votre numéro peut être transmis sous forme hachée. Le hachage le rend moins directement lisible, mais pas anonyme. Vos réponses détaillées au formulaire ne sont pas envoyées.';
 
   return (
-    <details
-      ref={details}
-      className="fixed bottom-24 left-3 z-40 max-w-[calc(100vw-1.5rem)] rounded-xl border border-gray-200 bg-white text-gray-800 shadow-sm sm:left-5 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-    >
-      <summary className="cursor-pointer rounded-xl px-3 py-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-violet-500">
-        Mes choix de mesure publicitaire
-      </summary>
-      <div className="max-w-[22rem] space-y-3 border-t border-gray-200 p-3 text-xs leading-relaxed dark:border-gray-700">
-        {gpc ? (
-          <p>La mesure publicitaire est désactivée selon le signal de confidentialité de votre navigateur.</p>
-        ) : (
-          <>
-            <p>Si vous l’autorisez, Eventia envoie à Meta la page consultée, votre adresse IP, des informations sur votre navigateur et, s’ils existent, les cookies Meta. Pour mesurer une demande ou un paiement, votre numéro peut être transmis sous forme hachée. Le hachage le rend moins directement lisible, mais pas anonyme. Vos réponses détaillées au formulaire ne sont pas envoyées.</p>
-            <p role="status">{status === 'granted' ? 'Mesure activée. Vous pouvez retirer votre accord ici.' : status === 'denied' ? 'Mesure refusée.' : 'Ce choix est facultatif.'}</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className={buttonClass} disabled={saving} onClick={() => void chooseConsent(true)}>Autoriser la mesure</button>
-              <button type="button" className={buttonClass} disabled={saving} onClick={() => void chooseConsent(false)}>Refuser</button>
-            </div>
-          </>
-        )}
-        {error && <p role="alert">Le choix n’a pas pu être confirmé. Réessayez dans un instant.</p>}
-      </div>
-    </details>
+    <>
+      {showConsentBanner && (
+        <aside
+          aria-label="Choix de mesure publicitaire"
+          className="fixed inset-x-3 bottom-24 z-50 mx-auto max-w-xl rounded-xl border border-gray-200 bg-white p-3 text-gray-800 shadow-lg sm:inset-x-5 sm:p-4 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+        >
+          <p className="text-sm font-semibold">Aidez-nous à mesurer nos publicités.</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" className={buttonClass} disabled={saving} onClick={() => void chooseConsent(true)}>Accepter la mesure</button>
+            <button type="button" className={buttonClass} disabled={saving} onClick={() => void chooseConsent(false)}>Continuer sans accepter</button>
+            <button
+              type="button"
+              className="min-h-10 rounded-lg px-3 py-1.5 text-xs font-semibold text-violet-700 underline underline-offset-2 hover:text-violet-900 focus-visible:outline-2 focus-visible:outline-violet-500 dark:text-violet-300 dark:hover:text-violet-100"
+              aria-expanded={showDetails}
+              onClick={() => setShowDetails((current) => !current)}
+            >
+              Détails
+            </button>
+          </div>
+          {showDetails && <p className="mt-3 text-xs leading-relaxed text-gray-600 dark:text-gray-300">{disclosure}</p>}
+          {error && <p role="alert" className="mt-2 text-xs text-red-700 dark:text-red-300">Le choix n’a pas pu être confirmé. Réessayez dans un instant.</p>}
+        </aside>
+      )}
+      {!showConsentBanner && (
+        <details
+          ref={details}
+          className="fixed bottom-24 left-3 z-40 max-w-[calc(100vw-1.5rem)] rounded-xl border border-gray-200 bg-white text-gray-800 shadow-sm sm:left-5 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+        >
+          <summary className="cursor-pointer rounded-xl px-3 py-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-violet-500">
+            Mes choix de mesure publicitaire
+          </summary>
+          <div className="max-w-[22rem] space-y-3 border-t border-gray-200 p-3 text-xs leading-relaxed dark:border-gray-700">
+            {gpc ? (
+              <p>La mesure publicitaire est désactivée selon le signal de confidentialité de votre navigateur.</p>
+            ) : (
+              <>
+                <p>{disclosure}</p>
+                <p role="status">{status === 'granted' ? 'Mesure activée. Vous pouvez retirer votre accord ici.' : 'Mesure refusée.'}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" className={buttonClass} disabled={saving} onClick={() => void chooseConsent(true)}>Autoriser la mesure</button>
+                  <button type="button" className={buttonClass} disabled={saving} onClick={() => void chooseConsent(false)}>Refuser</button>
+                </div>
+              </>
+            )}
+          </div>
+        </details>
+      )}
+    </>
   );
 }

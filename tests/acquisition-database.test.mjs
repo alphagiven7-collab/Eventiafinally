@@ -26,9 +26,14 @@ test('acquisition submission and selective admin deletion enforce the actual SQL
   const staff = '10000000-0000-4000-8000-000000000003';
   const firstKey = '20000000-0000-4000-8000-000000000001';
   const secondKey = '20000000-0000-4000-8000-000000000002';
+  const thirdKey = '20000000-0000-4000-8000-000000000003';
+  const fourthKey = '20000000-0000-4000-8000-000000000004';
+  const fifthKey = '20000000-0000-4000-8000-000000000005';
+  const historicalKey = '20000000-0000-4000-8000-000000000006';
   let firstRequest;
   let secondRequest;
   let firstLead;
+  let historicalRequest;
 
   async function asRole(role, user, operation) {
     assert.ok(['anon', 'authenticated'].includes(role));
@@ -42,13 +47,13 @@ test('acquisition submission and selective admin deletion enforce the actual SQL
     }
   }
 
-  async function submit(key, phone, answers = {}) {
+  async function submit(key, phone, answers = {}, quantity = 49) {
     const { rows } = await db.query(`
       SELECT * FROM public.submit_acquisition_request(
         $1::uuid, $2::text, $3::text, $4::text, true, 'quick',
-        $5::jsonb, 49, 49, true, '{}'::jsonb, ''
+        $5::jsonb, $6::integer, $6::integer, true, '{}'::jsonb, ''
       )
-    `, [key, 'Prospect test', phone, phone, JSON.stringify({ quantityMode: 'exact', quantity: 49, quantityBand: 'under_50', ...answers })]);
+    `, [key, 'Prospect test', phone, phone, JSON.stringify({ quantityMode: 'exact', quantity, quantityBand: 'under_50', ...answers }), quantity]);
     return rows[0];
   }
 
@@ -70,31 +75,37 @@ test('acquisition submission and selective admin deletion enforce the actual SQL
     `);
     await db.query('INSERT INTO auth.users (id) VALUES ($1), ($2), ($3)', [organizer, admin, staff]);
     await db.query('INSERT INTO public.users (id, role) VALUES ($1, $2), ($3, $4), ($5, $6)', [organizer, 'organizer', admin, 'super_admin', staff, 'staff']);
-    for (const filename of ['022_eventia_acquisition.sql', '023_eventia_acquisition_updates.sql', '025_request_deletion.sql', '025_request_deletion.sql']) {
+    for (const filename of ['022_eventia_acquisition.sql', '023_eventia_acquisition_updates.sql']) {
+      await db.exec(readFileSync(new URL(`../supabase/migrations/${filename}`, import.meta.url), 'utf8'));
+    }
+    const historical = await asRole('anon', null, () => submit(historicalKey, '+243990000006'));
+    historicalRequest = historical.request_id;
+    await db.exec(readFileSync(new URL('../supabase/migrations/028_tiered_invitation_pricing.sql', import.meta.url), 'utf8'));
+    for (const filename of ['025_request_deletion.sql', '025_request_deletion.sql']) {
       await db.exec(readFileSync(new URL(`../supabase/migrations/${filename}`, import.meta.url), 'utf8'));
     }
 
-    await t.test('an anonymous visitor submits one idempotent request at 30 cents with a provisional band estimate', async () => {
+    await t.test('an anonymous visitor submits one idempotent request at the new 40-cent base rate', async () => {
       const first = await asRole('anon', null, () => submit(firstKey, '+243990000001'));
       const repeated = await asRole('anon', null, () => submit(firstKey, '+243990000001'));
       assert.deepEqual(repeated, first);
       firstRequest = first.request_id;
       assert.match(first.request_reference, /^EVT-[A-F0-9]{8}$/);
-      const { rows } = await db.query('SELECT lead_id, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional FROM public.service_requests WHERE id = $1', [firstRequest]);
+      const { rows } = await db.query('SELECT lead_id, price_version, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional FROM public.service_requests WHERE id = $1', [firstRequest]);
       firstLead = rows[0].lead_id;
-      assert.deepEqual({ ...rows[0], lead_id: undefined }, {
-        lead_id: undefined, unit_price_cents: 30, quantity_min: 49, quantity_max: 49,
-        estimate_min_cents: 1470, estimate_max_cents: 1470, provisional: true,
+      assert.deepEqual(rows[0], {
+        lead_id: firstLead, price_version: 'design-usd-0.40-tier-150-v1', unit_price_cents: 40,
+        quantity_min: 49, quantity_max: 49, estimate_min_cents: 1960, estimate_max_cents: 1960, provisional: true,
       });
-      assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.service_requests')).rows[0].total, 1);
-      assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.acquisition_leads')).rows[0].total, 1);
-      assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.request_activities')).rows[0].total, 1);
+      assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.service_requests')).rows[0].total, 2);
+      assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.acquisition_leads')).rows[0].total, 2);
+      assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.request_activities')).rows[0].total, 2);
       const other = await asRole('anon', null, () => submit(secondKey, '+243990000002'));
       secondRequest = other.request_id;
       assert.notEqual(secondRequest, firstRequest);
     });
 
-    await t.test('anonymous idempotent updates preserve the same request and lead for either planning choice', async () => {
+    await t.test('anonymous updates preserve the new tiered estimate and the same request', async () => {
       const otherAnswers = { organizer: 'family', eventTiming: 'one_to_three_months', biggestConcern: 'budget' };
       for (const planningInterest of [true, false]) {
         const result = await asRole('anon', null, () => submit(firstKey, '+243990000001', { ...otherAnswers, planningInterest }));
@@ -107,15 +118,40 @@ test('acquisition submission and selective admin deletion enforce the actual SQL
         assert.equal(typeof brief.planningInterest, 'boolean');
         assert.deepEqual(brief, { quantityMode: 'exact', quantity: 49, quantityBand: 'under_50', ...otherAnswers, planningInterest });
         assert.deepEqual(estimate, {
-          price_version: 'design-usd-0.30-v1', unit_price_cents: 30,
-          quantity_min: 49, quantity_max: 49, estimate_min_cents: 1470, estimate_max_cents: 1470,
+          price_version: 'design-usd-0.40-tier-150-v1', unit_price_cents: 40,
+          quantity_min: 49, quantity_max: 49, estimate_min_cents: 1960, estimate_max_cents: 1960,
           provisional: true,
         });
         assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.service_requests WHERE lead_id = $1', [firstLead])).rows[0].total, 1);
         assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.acquisition_leads WHERE phone_e164 = $1', ['+243990000001'])).rows[0].total, 1);
         assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.request_activities WHERE request_id = $1', [firstRequest])).rows[0].total, 1);
       }
-      assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.service_requests')).rows[0].total, 2);
+      assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.service_requests')).rows[0].total, 3);
+    });
+
+    await t.test('discounts only invitations above 150 and preserves prices on older requests', async () => {
+      for (const [key, phone, quantity, expected] of [
+        [thirdKey, '+243990000003', 150, 6000],
+        [fourthKey, '+243990000004', 151, 6030],
+        [fifthKey, '+243990000005', 200, 7500],
+      ]) {
+        const result = await asRole('anon', null, () => submit(key, phone, { quantityBand: '150_200' }, quantity));
+        const { rows } = await db.query('SELECT price_version, unit_price_cents, estimate_min_cents FROM public.service_requests WHERE id = $1', [result.request_id]);
+        assert.deepEqual(rows[0], {
+          price_version: 'design-usd-0.40-tier-150-v1',
+          unit_price_cents: 40,
+          estimate_min_cents: expected,
+        });
+      }
+
+      await asRole('anon', null, () => submit(historicalKey, '+243990000006', { organizer: 'family' }, 200));
+      const { rows } = await db.query('SELECT price_version, unit_price_cents, estimate_min_cents, estimate_max_cents FROM public.service_requests WHERE id = $1', [historicalRequest]);
+      assert.deepEqual(rows[0], {
+        price_version: 'design-usd-0.30-v1',
+        unit_price_cents: 30,
+        estimate_min_cents: 6000,
+        estimate_max_cents: 6000,
+      });
     });
 
     await t.test('anonymous callers cannot read prospects, requests or history, or delete requests', async () => {
@@ -135,7 +171,7 @@ test('acquisition submission and selective admin deletion enforce the actual SQL
           assert.equal(rows[0].updated, false);
         });
       }
-      assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.service_requests')).rows[0].total, 2);
+      assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.service_requests')).rows[0].total, 6);
       assert.equal((await db.query('SELECT count(*)::integer AS total FROM public.request_activities WHERE request_id = $1', [firstRequest])).rows[0].total, 1);
     });
 

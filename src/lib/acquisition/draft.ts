@@ -3,7 +3,7 @@ import { acquisitionAnswersSchema, answersForLocalDraft, type AcquisitionAnswers
 export type AcquisitionResumeStage = 'questions' | 'confirmation' | 'checklist' | 'assessment';
 
 export const ACQUISITION_DRAFT_LIFETIME = 24 * 60 * 60 * 1000;
-const LAST_CHECKLIST_INDEX = 4;
+const LAST_CHECKLIST_INDEX = 0;
 
 export interface AcquisitionDraft {
   reference: string;

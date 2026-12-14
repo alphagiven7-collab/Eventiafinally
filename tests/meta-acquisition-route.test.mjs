@@ -65,7 +65,7 @@ function fixture(options = {}) {
     },
     '@/lib/acquisition/pricing': {
       calculateAcquisitionEstimate: () => ({ quantityMin: 50, quantityMax: 50, provisional: false }),
-      ACQUISITION_PRICE_VERSION: 'design-usd-0.30-v1',
+      ACQUISITION_PRICE_VERSION: 'design-usd-0.40-tier-150-v1',
     },
     '@/lib/acquisition/phone': { normalizeAcquisitionPhone: () => '+243990000001' },
     '@/lib/acquisition/server': { requireAcquisitionAdmin: async () => ({}) },
@@ -103,7 +103,7 @@ test('a consented request uses the service-only Meta RPC and schedules the same 
   assert.deepEqual(await response.json(), {
     requestId,
     reference,
-    priceVersion: 'design-usd-0.30-v1',
+    priceVersion: 'design-usd-0.40-tier-150-v1',
     metaEventId,
   });
   const submission = f.calls.find(({ client }) => client === 'service').args;

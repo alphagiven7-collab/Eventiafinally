@@ -6,7 +6,15 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/providers/auth-provider';
 import { ThemeToggle } from '@/providers/theme-toggle';
 import { StoryArt, StoryCredit } from '@/components/brand/StoryArt';
-import { formatUsd, packTotalUsd, PRICE_PER_GUEST_USD, TRIAL_INVITATIONS } from '@/constants/pricing';
+import {
+  DISCOUNTED_PRICE_PER_GUEST_USD,
+  formatUsd,
+  GUEST_DISCOUNT_PERCENT,
+  GUEST_DISCOUNT_THRESHOLD,
+  packTotalUsd,
+  PRICE_PER_GUEST_USD,
+  TRIAL_INVITATIONS,
+} from '@/constants/pricing';
 import InstallApp from '@/components/pwa/InstallApp';
 import { readGuestEntry } from '@/lib/pwa/install-prompt';
 import WhatsAppFloat, { WhatsAppGlyph } from '@/components/landing/WhatsAppFloat';
@@ -108,7 +116,7 @@ export default function HomePage() {
         <section className="mb-10">
           <h2 className="text-lg font-bold mb-2">Un forfait adapté à votre liste d’invités</h2>
           <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
-            Commencez avec {TRIAL_INVITATIONS} invitations d’essai. Ajoutez ensuite des invitations à {formatUsd(PRICE_PER_GUEST_USD)} l’unité. Une invitation peut être destinée à une personne, un couple ou une famille.
+            Commencez avec {TRIAL_INVITATIONS} invitations d’essai. Le tarif est de {formatUsd(PRICE_PER_GUEST_USD)} par invitation jusqu’à {GUEST_DISCOUNT_THRESHOLD}, puis chaque invitation supplémentaire bénéficie de {GUEST_DISCOUNT_PERCENT} % de réduction, soit {formatUsd(DISCOUNTED_PRICE_PER_GUEST_USD)}. Une invitation peut être destinée à une personne, un couple ou une famille.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {packs.map((count) => (

@@ -15,7 +15,17 @@ import { deleteInvitation, fetchGalleryFlags, fetchInvitationBySlug, listInvitat
 import { SUPABASE_REQUIRED } from '@/providers/auth-provider';
 import { Trash2, Eye, Edit3, Plus, Calendar, MapPin, MessageCircle, Heart, ChevronDown } from 'lucide-react';
 import { StoryArt } from '@/components/brand/StoryArt';
-import { formatUsd, FREE_EVENT_LIMIT, GUEST_PACKS, packTotalUsd, PRICE_PER_GUEST_USD, TRIAL_INVITATIONS } from '@/constants/pricing';
+import {
+  DISCOUNTED_PRICE_PER_GUEST_USD,
+  formatUsd,
+  FREE_EVENT_LIMIT,
+  GUEST_DISCOUNT_PERCENT,
+  GUEST_DISCOUNT_THRESHOLD,
+  GUEST_PACKS,
+  packTotalUsd,
+  PRICE_PER_GUEST_USD,
+  TRIAL_INVITATIONS,
+} from '@/constants/pricing';
 import EventPermission from '@/components/account/EventPermission';
 import InstallApp from '@/components/pwa/InstallApp';
 import { useOrganizerUnlocked } from '@/hooks/useOrganizerUnlocked';
@@ -330,7 +340,7 @@ export default function DashboardPage() {
                 Offre de lancement : {TRIAL_INVITATIONS} invitations offertes
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
-                Au-delà, vous ne payez que les invitations envoyées, à {formatUsd(PRICE_PER_GUEST_USD)} chacune. Un couple ou une famille compte pour une seule invitation. Forfaits : {GUEST_PACKS.map((pack) => `${pack} invitations à ${formatUsd(packTotalUsd(pack))}`).join(', ')}. Les {TRIAL_INVITATIONS} invitations offertes s&apos;ajoutent au forfait.
+                Au-delà, vous ne payez que les invitations envoyées : {formatUsd(PRICE_PER_GUEST_USD)} chacune jusqu’à {GUEST_DISCOUNT_THRESHOLD}, puis {GUEST_DISCOUNT_PERCENT} % de réduction ({formatUsd(DISCOUNTED_PRICE_PER_GUEST_USD)}) sur chaque invitation supplémentaire. Un couple ou une famille compte pour une seule invitation. Forfaits : {GUEST_PACKS.map((pack) => `${pack} invitations à ${formatUsd(packTotalUsd(pack))}`).join(', ')}. Les {TRIAL_INVITATIONS} invitations offertes s&apos;ajoutent au forfait.
               </p>
               <a href="/pricing" className="inline-flex mt-3 px-4 py-2 bg-violet-600 text-white rounded-xl text-xs font-bold">
                 Voir les forfaits

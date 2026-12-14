@@ -1,5 +1,12 @@
-/** 0,30 $ par invité. Les forfaits multiplient ce prix par le nombre d'invités. */
-export const PRICE_PER_GUEST_USD = 0.3;
+/** Tarif normal par invitation ; la remise s'applique uniquement après le seuil. */
+export const PRICE_PER_GUEST_USD = 0.4;
+export const DISCOUNTED_PRICE_PER_GUEST_USD = 0.3;
+export const GUEST_DISCOUNT_THRESHOLD = 150;
+export const GUEST_DISCOUNT_PERCENT = Math.round(
+  (1 - DISCOUNTED_PRICE_PER_GUEST_USD / PRICE_PER_GUEST_USD) * 100,
+);
+export const BASE_PRICE_PER_GUEST_CENTS = Math.round(PRICE_PER_GUEST_USD * 100);
+export const DISCOUNTED_PRICE_PER_GUEST_CENTS = Math.round(DISCOUNTED_PRICE_PER_GUEST_USD * 100);
 
 /** Invitations d'essai, en plus du forfait choisi. */
 export const TRIAL_INVITATIONS = 3;
@@ -17,9 +24,16 @@ export function formatUsd(amount: number): string {
   return `${formatted} $`;
 }
 
-export function packTotalUsd(guestCount: number): number {
+export function packTotalCents(guestCount: number): number {
   const count = Math.max(0, Math.floor(guestCount));
-  return Math.round(count * PRICE_PER_GUEST_USD * 100) / 100;
+  const fullPriceCount = Math.min(count, GUEST_DISCOUNT_THRESHOLD);
+  const discountedCount = Math.max(0, count - GUEST_DISCOUNT_THRESHOLD);
+  return fullPriceCount * BASE_PRICE_PER_GUEST_CENTS
+    + discountedCount * DISCOUNTED_PRICE_PER_GUEST_CENTS;
+}
+
+export function packTotalUsd(guestCount: number): number {
+  return packTotalCents(guestCount) / 100;
 }
 
 export function guestCapacity(packSize?: number | null): number {

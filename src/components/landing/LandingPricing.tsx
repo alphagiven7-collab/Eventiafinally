@@ -1,7 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { formatUsd, GUEST_PACKS, packTotalUsd, PRICE_PER_GUEST_USD, TRIAL_INVITATIONS } from '@/constants/pricing';
+import {
+  DISCOUNTED_PRICE_PER_GUEST_USD,
+  formatUsd,
+  GUEST_DISCOUNT_PERCENT,
+  GUEST_DISCOUNT_THRESHOLD,
+  GUEST_PACKS,
+  packTotalUsd,
+  PRICE_PER_GUEST_USD,
+  TRIAL_INVITATIONS,
+} from '@/constants/pricing';
 
 export default function LandingPricing() {
   const unit = formatUsd(PRICE_PER_GUEST_USD);
@@ -15,6 +24,9 @@ export default function LandingPricing() {
         <p className="text-sm font-bold text-gray-900">{unit} par invité</p>
         <p className="text-[11px] text-gray-500 mt-1">
           {TRIAL_INVITATIONS} invitations d&apos;essai restent en plus du forfait choisi.
+        </p>
+        <p className="text-[11px] text-gray-500 mt-1">
+          Dès la {GUEST_DISCOUNT_THRESHOLD + 1}e invitation : {GUEST_DISCOUNT_PERCENT} % de réduction, soit {formatUsd(DISCOUNTED_PRICE_PER_GUEST_USD)} par invitation supplémentaire.
         </p>
         <ul className="space-y-2 my-4">
           {GUEST_PACKS.map((count) => (

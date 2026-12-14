@@ -83,6 +83,25 @@ test('quick requests remove complete-only and skipped answers', () => {
   assert.deepEqual(brief.skippedSteps, ['city']);
 });
 
+test('quick requests retain the focused invitation, list and table answers', () => {
+  const parsed = schema.acquisitionAnswersSchema.safeParse({
+    invitationSendTiming: 'two_to_four_weeks',
+    quantityMode: 'exact',
+    quantity: 150,
+    quantityBand: '100_150',
+    guestListPreparation: 'almost_complete',
+    listFinalizationTiming: 'this_month',
+    guestTableOrganization: 'yes',
+  });
+  assert.equal(parsed.success, true);
+
+  const brief = schema.activeAcquisitionAnswers(parsed.data, 'quick');
+  assert.equal(brief.invitationSendTiming, 'two_to_four_weeks');
+  assert.equal(brief.guestListPreparation, 'almost_complete');
+  assert.equal(brief.listFinalizationTiming, 'this_month');
+  assert.equal(brief.guestTableOrganization, 'yes');
+});
+
 test('current quantity mode filters stale values from earlier selections', () => {
   const brief = schema.activeAcquisitionAnswers({
     quantityMode: 'people',

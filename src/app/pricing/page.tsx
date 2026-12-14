@@ -6,6 +6,9 @@ import { Check } from 'lucide-react';
 import {
   formatUsd,
   GUEST_PACKS,
+  DISCOUNTED_PRICE_PER_GUEST_USD,
+  GUEST_DISCOUNT_PERCENT,
+  GUEST_DISCOUNT_THRESHOLD,
   guestCapacity,
   packTotalUsd,
   PRICE_PER_GUEST_USD,
@@ -58,6 +61,9 @@ export default function PricingPage() {
           <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
             Les {TRIAL_INVITATIONS} invitations d&apos;essai s&apos;ajoutent au forfait choisi. Une invitation peut être destinée à une personne, un couple ou une famille.
           </p>
+          <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+            À partir de la {GUEST_DISCOUNT_THRESHOLD + 1}e invitation, chaque invitation supplémentaire bénéficie de {GUEST_DISCOUNT_PERCENT} % de réduction, soit {formatUsd(DISCOUNTED_PRICE_PER_GUEST_USD)}.
+          </p>
         </div>
 
         <div className="grid grid-cols-3 gap-2">
@@ -91,7 +97,7 @@ export default function PricingPage() {
             className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-xl text-lg bg-gray-50 dark:bg-gray-800 outline-none focus:ring-2 focus:ring-rose-400"
           />
           <p className="mt-4 text-sm text-gray-600 dark:text-gray-300">
-            {count} × {unit}
+            Tarif : {unit} par invitation jusqu’à {GUEST_DISCOUNT_THRESHOLD}, puis {formatUsd(DISCOUNTED_PRICE_PER_GUEST_USD)} par invitation supplémentaire.
             {count > 200 ? '. Au-delà de 200, le total suit le nombre choisi.' : ''}
           </p>
           <p className="text-4xl font-extrabold mt-1">{formatUsd(total)}</p>

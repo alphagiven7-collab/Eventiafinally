@@ -1,7 +1,10 @@
-import { PRICE_PER_GUEST_USD } from '../../constants/pricing';
+import {
+  BASE_PRICE_PER_GUEST_CENTS,
+  packTotalCents,
+} from '../../constants/pricing';
 
-export const ACQUISITION_PRICE_VERSION = 'design-usd-0.30-v1';
-export const ACQUISITION_UNIT_PRICE_CENTS = Math.round(PRICE_PER_GUEST_USD * 100);
+export const ACQUISITION_PRICE_VERSION = 'design-usd-0.40-tier-150-v1';
+export const ACQUISITION_UNIT_PRICE_CENTS = BASE_PRICE_PER_GUEST_CENTS;
 export const MAX_ACQUISITION_INVITATIONS = 10_000;
 
 export type AcquisitionQuantity =
@@ -65,8 +68,8 @@ export function calculateAcquisitionEstimate(input: AcquisitionQuantity): Acquis
     unitPriceCents: ACQUISITION_UNIT_PRICE_CENTS,
     quantityMin,
     quantityMax,
-    totalMinCents: quantityMin === null ? null : quantityMin * ACQUISITION_UNIT_PRICE_CENTS,
-    totalMaxCents: quantityMax === null ? null : quantityMax * ACQUISITION_UNIT_PRICE_CENTS,
+    totalMinCents: quantityMin === null ? null : packTotalCents(quantityMin),
+    totalMaxCents: quantityMax === null ? null : packTotalCents(quantityMax),
     provisional,
   };
 }

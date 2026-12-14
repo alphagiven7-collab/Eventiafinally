@@ -202,6 +202,10 @@ test('new assessment responses and invitation bands have readable admin labels',
     ['rsvpMethod', 'no_follow_up', 'Pas de suivi'],
     ['outOfTownGuests', false, 'Non'],
     ['biggestConcern', 'guest_list', 'Liste d’invités'],
+    ['invitationSendTiming', 'two_to_four_weeks', 'Dans 2 à 4 semaines'],
+    ['guestListPreparation', 'complete_with_phones', 'Complète avec les numéros'],
+    ['listFinalizationTiming', 'two_to_three_months', 'Dans 2 à 3 mois'],
+    ['guestTableOrganization', 'yes', 'Oui, au même endroit'],
   ]) {
     assert.ok(presentation.acquisitionBriefLabels[key]);
     assert.equal(presentation.formatAcquisitionBriefValue(value, key), expected);

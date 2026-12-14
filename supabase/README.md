@@ -37,6 +37,10 @@ Exécuter `tests/meta-database.test.mjs` avec PGlite avant d’appliquer la migr
 
 ---
 
+## Tarifs des invitations
+
+La migration `028_tiered_invitation_pricing.sql` fixe le tarif à 0,40 USD par invitation jusqu’à 150, puis à 0,30 USD pour chaque invitation supplémentaire (25 % de réduction à partir de la 151e). Elle conserve les versions et montants déjà enregistrés ; appliquer cette migration avant de déployer les nouveaux tarifs.
+
 La migration `022_eventia_acquisition.sql` ajoute le stockage privé des prospects, des demandes et de leur historique. Elle est additive et ne doit pas être appliquée à la base de production avant validation explicite du propriétaire.
 
 ## Préparation d’un environnement de test
@@ -46,7 +50,7 @@ La migration `022_eventia_acquisition.sql` ajoute le stockage privé des prospec
 3. Vérifier qu’un visiteur anonyme peut appeler `submit_acquisition_request`, mais ne peut pas lire les tables `acquisition_leads`, `service_requests` ou `request_activities`.
 4. Vérifier qu’un compte `super_admin` peut consulter et gérer les demandes dans `/admin/demandes` et qu’un autre rôle reçoit un refus serveur.
 
-La route publique valide les champs et recalcule le tarif avant d’appeler la fonction SQL. La fonction refait les contrôles de quantité et rend la soumission atomique et idempotente. La migration 022 utilisait 40 cents USD ; la migration 023 de mise à jour aligne les nouvelles demandes sur le tarif courant de 30 cents sans réécrire les anciennes estimations. Une même tentative ne crée qu’une demande ; un numéro international est limité à cinq demandes par heure. Les modifications administratives et leur historique sont également écrits dans une seule transaction. Les clés `service role` ne sont pas utilisées dans le navigateur.
+La route publique valide les champs et recalcule le tarif avant d’appeler la fonction SQL. La fonction refait les contrôles de quantité et rend la soumission atomique et idempotente. La migration 022 utilisait 40 cents USD ; la migration 023 a introduit un tarif historique de 30 cents. La migration 028 applique le tarif progressif de 40 cents jusqu’à 150 invitations puis 30 cents au-delà, sans réécrire les estimations enregistrées avec les anciennes versions. Une même tentative ne crée qu’une demande ; un numéro international est limité à cinq demandes par heure. Les modifications administratives et leur historique sont également écrits dans une seule transaction. Les clés `service role` ne sont pas utilisées dans le navigateur.
 
 Les demandes n’entraînent ni facturation ni création/publication automatique d’une invitation. L’état commercial, la production et le paiement sont distincts. La règle concernant l’acompte est rappelée dans l’administration ; aucun montant d’acompte n’est fixé et aucun verrou de l’éditeur n’est prétendu.
 

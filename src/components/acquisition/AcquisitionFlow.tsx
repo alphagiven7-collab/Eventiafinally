@@ -25,6 +25,7 @@ import {
 } from '@/lib/acquisition/schema';
 import { calculateAcquisitionEstimate, formatAcquisitionUsd } from '@/lib/acquisition/pricing';
 import { normalizeAcquisitionPhone } from '@/lib/acquisition/phone';
+import { acquisitionScrollDelta } from '@/lib/acquisition/viewport';
 import { getAcquisitionAssessment } from '@/lib/acquisition/assessment';
 import { acquisitionDraft, restoreAcquisitionDraft, type AcquisitionResumeStage } from '@/lib/acquisition/draft';
 import { trackPixel, trackPixelCustom, trackSavedMetaLead } from '@/lib/analytics/pixel';
@@ -121,6 +122,7 @@ export default function AcquisitionFlow() {
   const [reference, setReference] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [invalidContactField, setInvalidContactField] = useState<keyof ContactDetails | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const keyRef = useRef('');
   const metaLeadEventRef = useRef('');
@@ -186,32 +188,61 @@ export default function AcquisitionFlow() {
   }, [stage, questionIndex, checklistIndex]);
 
   useEffect(() => {
+    let frame = 0;
     const updateViewport = () => {
-      const viewport = window.visualViewport;
-      const height = viewport?.height || window.innerHeight;
-      const keyboard = Math.max(0, window.innerHeight - height - (viewport?.offsetTop || 0));
-      setViewportHeight(height);
-      document.documentElement.style.setProperty('--acq-keyboard-inset', `${keyboard}px`);
-    };
-    const centerFocusedField = (event: FocusEvent) => {
-      const target = event.target;
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
-        window.setTimeout(() => target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80);
-      }
+      // Pinch zoom should magnify the page, not resize the form beneath the user.
+      if (window.visualViewport && window.visualViewport.scale !== 1) return;
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        setViewportHeight(window.visualViewport?.height || window.innerHeight);
+      });
     };
     updateViewport();
     window.addEventListener('resize', updateViewport);
     window.visualViewport?.addEventListener('resize', updateViewport);
-    window.visualViewport?.addEventListener('scroll', updateViewport);
-    document.addEventListener('focusin', centerFocusedField);
     return () => {
+      window.cancelAnimationFrame(frame);
       window.removeEventListener('resize', updateViewport);
       window.visualViewport?.removeEventListener('resize', updateViewport);
-      window.visualViewport?.removeEventListener('scroll', updateViewport);
-      document.removeEventListener('focusin', centerFocusedField);
-      document.documentElement.style.removeProperty('--acq-keyboard-inset');
     };
   }, []);
+
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    let frame = 0;
+    const revealFocusedField = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const field = document.activeElement;
+        if (field instanceof HTMLInputElement && main.contains(field)) {
+          revealInAcquisitionMain(main, field.closest<HTMLElement>('[data-contact-field]') || field);
+        }
+      });
+    };
+    // Recheck after each viewport resize, not at an arbitrary point in the keyboard animation.
+    revealFocusedField();
+    main.addEventListener('focusin', revealFocusedField);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      main.removeEventListener('focusin', revealFocusedField);
+    };
+  }, [viewportHeight]);
+
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!error || !main) return;
+    const frame = window.requestAnimationFrame(() => {
+      const input = invalidContactField
+        ? main.querySelector<HTMLInputElement>(`#contact-${invalidContactField}`)
+        : null;
+      input?.focus({ preventScroll: true });
+      const target = input?.closest<HTMLElement>('[data-contact-field]')
+        || main.querySelector<HTMLElement>('[role="alert"]');
+      if (target) revealInAcquisitionMain(main, target);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [error, invalidContactField]);
 
   const ensureRequestKey = () => {
     if (keyRef.current) return keyRef.current;
@@ -279,16 +310,24 @@ export default function AcquisitionFlow() {
     }
   };
 
+  const rejectContact = (field: keyof ContactDetails, message: string) => {
+    setInvalidContactField(field);
+    setError(message);
+    // Refocus even if the same validation error is submitted a second time.
+    mainRef.current?.querySelector<HTMLInputElement>(`#contact-${field}`)?.focus({ preventScroll: true });
+  };
+
   const submitContact = async () => {
     if (saving || savingRef.current) return;
     if (!contact.name.trim()) {
-      setError('Indiquez votre nom.');
+      rejectContact('name', 'Indiquez votre nom.');
       return;
     }
     if (!normalizeAcquisitionPhone(contact.phone)) {
-      setError('Saisissez un numéro WhatsApp valide pour la RDC.');
+      rejectContact('phone', 'Saisissez un numéro WhatsApp valide pour la RDC.');
       return;
     }
+    setInvalidContactField(null);
     // The contact button explicitly requests a reply; no consent is inferred from visiting this page.
     contactAgreementRef.current = true;
     const alreadyHadRequest = Boolean(reference);
@@ -488,10 +527,10 @@ export default function AcquisitionFlow() {
       className="relative flex flex-col overflow-hidden bg-gray-950 text-gray-100"
       style={{ height: `calc(${heightStyle} - 56px)` }}
     >
-      <main ref={mainRef} className="h-full overflow-y-auto overscroll-contain px-5 pb-36 pt-6 sm:px-8 sm:pt-10">
+      <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 pt-6 sm:px-8 sm:pt-10">
         <div className="mx-auto w-full max-w-xl">
           {stage === 'contact' && (
-            <form id="acquisition-contact" onSubmit={(event) => { event.preventDefault(); void submitContact(); }} aria-describedby="contact-purpose">
+            <form noValidate id="acquisition-contact" onSubmit={(event) => { event.preventDefault(); void submitContact(); }} aria-describedby="contact-purpose">
               <div className="flex items-center justify-between gap-2 overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
                 <h1 className="text-sm font-bold leading-snug text-violet-100 sm:text-base">Préparons vos invitations</h1>
                 <StoryArt name="welcome" alt="" className="h-16 w-20 shrink-0 object-contain" />
@@ -501,34 +540,52 @@ export default function AcquisitionFlow() {
                 Voir un exemplaire
               </Link>
               {reference && <p className="mt-3 text-sm text-violet-200">Votre évaluation a été retrouvée. Ressaisissez vos coordonnées pour la reprendre.</p>}
-              <label className="mt-5 block text-sm font-semibold">
-                Votre nom
-                <input
-                  autoComplete="name"
-                  required
-                  value={contact.name}
-                  onChange={(event) => setContact((value) => ({ ...value, name: event.target.value }))}
-                  placeholder="Nom et prénom"
-                  maxLength={100}
-                  className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
-                />
-              </label>
-              <label className="mt-4 block text-sm font-semibold">
-                Votre numéro WhatsApp
-                <input
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  required
-                  value={contact.phone}
-                  onChange={(event) => setContact((value) => ({ ...value, phone: filterPhoneInput(event.target.value) }))}
-                  placeholder="Votre numéro de téléphone"
-                  maxLength={16}
-                  className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
-                />
-              </label>
+              <div data-contact-field className="mt-5">
+                <label htmlFor="contact-name" className="block text-sm font-semibold">
+                  Votre nom
+                  <input
+                    id="contact-name"
+                    aria-invalid={invalidContactField === 'name' || undefined}
+                    aria-describedby={invalidContactField === 'name' ? 'contact-name-error' : undefined}
+                    autoComplete="name"
+                    required
+                    value={contact.name}
+                    onChange={(event) => {
+                      setContact((value) => ({ ...value, name: event.target.value }));
+                      if (invalidContactField === 'name') { setInvalidContactField(null); setError(''); }
+                    }}
+                    placeholder="Nom et prénom"
+                    maxLength={100}
+                    className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
+                  />
+                </label>
+                {invalidContactField === 'name' && <ErrorMessage id="contact-name-error">{error}</ErrorMessage>}
+              </div>
+              <div data-contact-field className="mt-4">
+                <label htmlFor="contact-phone" className="block text-sm font-semibold">
+                  Votre numéro WhatsApp
+                  <input
+                    id="contact-phone"
+                    aria-invalid={invalidContactField === 'phone' || undefined}
+                    aria-describedby={invalidContactField === 'phone' ? 'contact-phone-error' : undefined}
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    required
+                    value={contact.phone}
+                    onChange={(event) => {
+                      setContact((value) => ({ ...value, phone: filterPhoneInput(event.target.value) }));
+                      if (invalidContactField === 'phone') { setInvalidContactField(null); setError(''); }
+                    }}
+                    placeholder="Votre numéro de téléphone"
+                    maxLength={16}
+                    className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
+                  />
+                </label>
+                {invalidContactField === 'phone' && <ErrorMessage id="contact-phone-error">{error}</ErrorMessage>}
+              </div>
               <p id="contact-purpose" className="mt-5 text-xs leading-relaxed text-gray-300">Après votre estimation, notre équipe vous contacte sur WhatsApp pour répondre à vos questions. La demande est sans engagement et aucun paiement n’est effectué ici.</p>
-              {error && <ErrorMessage>{error}</ErrorMessage>}
+              {error && !invalidContactField && <ErrorMessage>{error}</ErrorMessage>}
               <p className="mt-5 text-xs leading-relaxed text-gray-500">La mesure publicitaire est facultative. Vous pourrez l’autoriser ou la refuser dans les préférences publicitaires.</p>
             </form>
           )}
@@ -621,8 +678,7 @@ export default function AcquisitionFlow() {
 
       {stage !== 'complete' && (
         <footer
-          className="fixed inset-x-0 z-20 border-t border-violet-900/70 bg-gray-950/95 px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur"
-          style={{ bottom: 'var(--acq-keyboard-inset, 0px)' }}
+          className="z-20 shrink-0 border-t border-violet-900/70 bg-gray-950 px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"
         >
           <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
             {stage === 'contact' && (
@@ -743,6 +799,12 @@ function Choice({ label, selected, onClick, disabled = false }: {
   );
 }
 
-function ErrorMessage({ children }: { children: ReactNode }) {
-  return <p role="alert" className="mt-4 rounded-xl border border-rose-400/30 bg-rose-950/60 p-3 text-sm text-rose-100">{children}</p>;
+function revealInAcquisitionMain(main: HTMLElement, target: HTMLElement) {
+  const delta = acquisitionScrollDelta(main.getBoundingClientRect(), target.getBoundingClientRect());
+  // Scroll only the form. scrollIntoView can also pan the document on mobile.
+  if (delta) main.scrollTop += delta;
+}
+
+function ErrorMessage({ children, id }: { children: ReactNode; id?: string }) {
+  return <p id={id} role="alert" className="mt-4 rounded-xl border border-rose-400/30 bg-rose-950/60 p-3 text-sm text-rose-100">{children}</p>;
 }

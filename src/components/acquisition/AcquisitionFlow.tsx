@@ -127,6 +127,7 @@ export default function AcquisitionFlow() {
   const savingRef = useRef(false);
   const contactAgreementRef = useRef(false);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const estimate = useMemo(() => calculateAcquisitionEstimate(quantityInputFromAnswers(answers)), [answers]);
   const assessment = useMemo(() => getAcquisitionAssessment(answers), [answers]);
@@ -191,7 +192,7 @@ export default function AcquisitionFlow() {
       const height = viewport?.height || window.innerHeight;
       const keyboard = Math.max(0, window.innerHeight - height - (viewport?.offsetTop || 0));
       setViewportHeight(height);
-      document.documentElement.style.setProperty('--acq-keyboard-inset', `${keyboard}px`);
+      setKeyboardOpen(keyboard > 120);
     };
     const centerFocusedField = (event: FocusEvent) => {
       const target = event.target;
@@ -209,7 +210,6 @@ export default function AcquisitionFlow() {
       window.visualViewport?.removeEventListener('resize', updateViewport);
       window.visualViewport?.removeEventListener('scroll', updateViewport);
       document.removeEventListener('focusin', centerFocusedField);
-      document.documentElement.style.removeProperty('--acq-keyboard-inset');
     };
   }, []);
 
@@ -619,10 +619,9 @@ export default function AcquisitionFlow() {
         </div>
       </main>
 
-      {stage !== 'complete' && (
+      {stage !== 'complete' && !keyboardOpen && (
         <footer
-          className="fixed inset-x-0 z-20 border-t border-violet-900/70 bg-gray-950/95 px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur"
-          style={{ bottom: 'var(--acq-keyboard-inset, 0px)' }}
+          className="fixed inset-x-0 bottom-0 z-20 border-t border-violet-900/70 bg-gray-950/95 px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur"
         >
           <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
             {stage === 'contact' && (

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,16 +10,9 @@ import {
 import Link from 'next/link';
 import { StoryArt } from '@/components/brand/StoryArt';
 import AcquisitionAssessment from '@/components/acquisition/AcquisitionAssessment';
-import { WhatsAppGlyph } from '@/components/landing/WhatsAppFloat';
-import { TEAM_WHATSAPP_URL } from '@/constants/contact';
-import {
-  DISCOUNTED_PRICE_PER_GUEST_USD,
-  GUEST_DISCOUNT_PERCENT,
-  GUEST_DISCOUNT_THRESHOLD,
-  PRICE_PER_GUEST_USD,
-} from '@/constants/pricing';
 import {
   activeAcquisitionAnswers,
+  eventTypes,
   quantityInputFromAnswers,
   type AcquisitionAnswers,
 } from '@/lib/acquisition/schema';
@@ -49,10 +42,10 @@ const REQUEST_KEY = 'eventia-acquisition-request-key-v2';
 const FLOW_STATE_KEY = 'eventia-acquisition-flow-v2';
 
 const questions: Question[] = [
-  { id: 'invitationSendTiming', step: 1, title: 'Quand souhaitez-vous envoyer vos invitations ?', art: 'calendar' },
-  { id: 'quantity', step: 2, title: 'Combien d’invitations pensez-vous envoyer ?', art: 'guests' },
-  { id: 'guestListPreparation', step: 3, title: 'Où en est votre liste d’invités ?', art: 'guests' },
-  { id: 'listFinalizationTiming', step: 4, title: 'Dans combien de temps souhaitez-vous finaliser votre liste ?', art: 'calendar' },
+  { id: 'invitationSendTiming', step: 1, title: 'Quand voulez-vous envoyer les invitations ?', art: 'calendar' },
+  { id: 'quantity', step: 2, title: 'Combien d’invitations voulez-vous envoyer ?', art: 'guests' },
+  { id: 'guestListPreparation', step: 3, title: 'Votre liste d’invités est-elle prête ?', art: 'guests' },
+  { id: 'listFinalizationTiming', step: 4, title: 'Quand voulez-vous terminer votre liste ?', art: 'calendar' },
 ];
 
 const quantityBands = [
@@ -73,10 +66,10 @@ const invitationSendTimingOptions: readonly Option<NonNullable<AcquisitionAnswer
   { value: 'undecided', label: 'Je ne sais pas encore' },
 ];
 const guestListPreparationOptions: readonly Option<NonNullable<AcquisitionAnswers['guestListPreparation']>>[] = [
-  { value: 'not_started', label: 'Pas commencée' },
-  { value: 'few_names', label: 'Quelques noms notés' },
-  { value: 'almost_complete', label: 'Liste presque complète' },
-  { value: 'complete_with_phones', label: 'Liste complète avec numéros de téléphone' },
+  { value: 'not_started', label: 'Pas encore' },
+  { value: 'few_names', label: 'J’ai commencé' },
+  { value: 'almost_complete', label: 'Presque prête' },
+  { value: 'complete_with_phones', label: 'Oui, avec les numéros' },
 ];
 const listFinalizationTimingOptions: readonly Option<NonNullable<AcquisitionAnswers['listFinalizationTiming']>>[] = [
   { value: 'this_week', label: 'Cette semaine' },
@@ -88,14 +81,33 @@ const listFinalizationTimingOptions: readonly Option<NonNullable<AcquisitionAnsw
 const checklistQuestions: readonly ChecklistQuestion[] = [
   {
     key: 'guestTableOrganization',
-    title: 'Voulez-vous organiser vos invités et vos tables au même endroit ?',
+    title: 'Voulez-vous aussi organiser votre liste d’invités et vos tables avec Eventia ?',
     art: 'share',
     options: [
-      { value: 'yes', label: 'Oui, je veux voir comment ça marche' },
-      { value: 'later', label: 'Peut-être plus tard' },
+      { value: 'yes', label: 'Oui' },
+      { value: 'later', label: 'Pas maintenant' },
       { value: 'no', label: 'Non' },
     ],
   },
+];
+
+const eventTypeLabels: Record<NonNullable<AcquisitionAnswers['eventType']>, string> = {
+  wedding: 'Mariage',
+  birthday: 'Anniversaire',
+  conference: 'Conférence',
+  baptism: 'Baptême',
+  baby_shower: 'Baby shower',
+  graduation: 'Diplôme',
+  engagement: 'Fiançailles',
+  religious: 'Événement religieux',
+  other: 'Autre événement',
+};
+
+const ceremonyOptions: Array<{ value: NonNullable<AcquisitionAnswers['ceremonies']>[number]; label: string }> = [
+  { value: 'civil', label: 'Cérémonie civile' },
+  { value: 'religious', label: 'Cérémonie religieuse' },
+  { value: 'customary', label: 'Cérémonie coutumière' },
+  { value: 'reception', label: 'Réception' },
 ];
 
 const stepKey: Record<QuestionId, keyof AcquisitionAnswers> = {
@@ -433,16 +445,37 @@ export default function AcquisitionFlow() {
     }
   };
 
-  const finish = () => {
-    if (saving || savingRef.current || error) return;
+  const startOrder = () => {
+    setError('');
+    setStage('orderDetails');
+    setResumeStage('orderDetails');
+  };
+
+  const submitOrder = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving || savingRef.current) return;
+    if (!answers.eventType) {
+      setError('Choisissez le type de votre événement.');
+      return;
+    }
+    if (answers.eventType === 'wedding' && !answers.couplePhotosReady) {
+      setError('Indiquez si les photos des mariés sont déjà prêtes.');
+      return;
+    }
+    if (!answers.firstVersionTiming) {
+      setError('Choisissez quand vous souhaitez recevoir la première version.');
+      return;
+    }
+
+    const nextAnswers: AcquisitionAnswers = {
+      ...answers,
+      dateMode: answers.eventDate ? 'exact' : answers.dateMode ?? 'unknown',
+    };
+    if (!await saveRequest(nextAnswers)) return;
+    setAnswers(nextAnswers);
     completeEvaluation();
   };
 
-  const tableOrganizationRequest = answers.guestTableOrganization === 'yes'
-    ? ' Je souhaite aussi organiser ma liste d’invités et mes tables au même endroit.'
-    : '';
-  const whatsappText = `Bonjour, je souhaite parler de ma demande Eventia ${reference}${estimate?.totalMaxCents != null ? ` (estimation : ${formatAcquisitionUsd(estimate.totalMaxCents)})` : ''}.${tableOrganizationRequest}`;
-  const whatsappUrl = `${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(whatsappText)}`;
   const currentQuestion = questions[questionIndex];
   const estimateText = estimate?.totalMaxCents != null ? formatAcquisitionUsd(estimate.totalMaxCents) : undefined;
 
@@ -493,13 +526,10 @@ export default function AcquisitionFlow() {
           {stage === 'contact' && (
             <form id="acquisition-contact" onSubmit={(event) => { event.preventDefault(); void submitContact(); }} aria-describedby="contact-purpose">
               <div className="flex items-center justify-between gap-2 overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
-                <h1 className="text-sm font-bold leading-snug text-violet-100 sm:text-base">Préparons vos invitations</h1>
+                <h1 className="text-sm font-bold leading-snug text-violet-100 sm:text-base">Recevez une estimation pour votre invitation</h1>
                 <StoryArt name="welcome" alt="" className="h-16 w-20 shrink-0 object-contain" />
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-gray-300">Répondez à quelques questions sur votre liste et le délai d’envoi pour estimer le coût de vos invitations et savoir par où commencer.</p>
-              <Link href="/exemples" className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-violet-400/40 px-4 py-2 text-sm font-semibold text-violet-200 hover:bg-violet-950/60">
-                Voir un exemplaire
-              </Link>
+              <p className="mt-3 text-sm leading-relaxed text-gray-300">Répondez à quelques questions pour estimer le coût et savoir comment préparer l’envoi.</p>
               {reference && <p className="mt-3 text-sm text-violet-200">Votre évaluation a été retrouvée. Ressaisissez vos coordonnées pour la reprendre.</p>}
               <label className="mt-5 block text-sm font-semibold">
                 Votre nom
@@ -529,7 +559,6 @@ export default function AcquisitionFlow() {
               </label>
               <p id="contact-purpose" className="mt-5 text-xs leading-relaxed text-gray-300">Après votre estimation, notre équipe vous contacte sur WhatsApp pour répondre à vos questions. La demande est sans engagement et aucun paiement n’est effectué ici.</p>
               {error && <ErrorMessage>{error}</ErrorMessage>}
-              <p className="mt-5 text-xs leading-relaxed text-gray-500">La mesure publicitaire est facultative. Vous pourrez l’autoriser ou la refuser dans les préférences publicitaires.</p>
             </form>
           )}
 
@@ -560,12 +589,17 @@ export default function AcquisitionFlow() {
               <div className="mt-5 rounded-2xl border border-violet-800 bg-violet-950/60 p-5">
                 <p className="text-sm text-violet-200">Estimation indicative</p>
                 <p className="mt-2 text-2xl font-extrabold text-white sm:text-3xl">{estimateText ? `Jusqu’à ${estimateText}` : 'À préciser ensemble'}</p>
-                {estimateText && <p className="mt-2 text-xs leading-relaxed text-violet-200">{formatAcquisitionUsd(PRICE_PER_GUEST_USD * 100)} par invitation jusqu’à {GUEST_DISCOUNT_THRESHOLD}, puis {GUEST_DISCOUNT_PERCENT} % de réduction ({formatAcquisitionUsd(DISCOUNTED_PRICE_PER_GUEST_USD * 100)}) sur chaque invitation supplémentaire. Estimation calculée sur le haut de la tranche choisie.</p>}
-                {answers.quantityBand === 'over_300' && <p className="mt-2 text-xs text-violet-200">Pour « Plus de 300 », l’estimation est calculée sur une base de 350 invitations.</p>}
+                {estimateText && estimate?.quantityMax != null && (
+                  <p className="mt-1 text-xs text-violet-200">Calculée sur {estimate.quantityMax} invitations.</p>
+                )}
               </div>
-              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full border border-[#25D366]/40 bg-[#25D366]/10 px-4 py-2 text-sm font-bold text-[#8df0ad] transition hover:bg-[#25D366]/20">
-                <WhatsAppGlyph className="h-4 w-4" /> Parler de mon invitation
-              </a>
+              <div className="mt-4 rounded-xl border border-gray-800 bg-gray-900/70 px-4 py-3">
+                <h2 className="text-sm font-bold text-violet-100">Notre conseil</h2>
+                <p className="mt-1 text-sm leading-relaxed text-gray-200">{assessment.priority}</p>
+              </div>
+              <Link href="/exemples" className="mt-4 inline-flex min-h-11 items-center rounded-xl border border-violet-400/40 px-4 py-2 text-sm font-semibold text-violet-200 hover:bg-violet-950/60">
+                Voir un exemplaire
+              </Link>
               {error && <ErrorMessage>{error}</ErrorMessage>}
             </section>
           )}
@@ -600,9 +634,145 @@ export default function AcquisitionFlow() {
               assessment={assessment}
               reference={reference}
               estimate={estimateText}
-              guestTableOrganization={answers.guestTableOrganization}
-              whatsappUrl={whatsappUrl}
+              estimateQuantity={estimate?.quantityMax}
             />
+          )}
+
+          {stage === 'orderDetails' && (
+            <form id="acquisition-order" onSubmit={(event) => void submitOrder(event)} className="space-y-5">
+              <section>
+                <h1 tabIndex={-1} className="text-2xl font-extrabold outline-none sm:text-3xl">Les détails de votre invitation</h1>
+                <p className="mt-2 text-sm leading-relaxed text-gray-300">Indiquez ce que vous savez déjà. Vous pourrez préciser le reste avec notre équipe.</p>
+              </section>
+
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold">Quel est le type d’événement ?</legend>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {eventTypes.map((value) => (
+                    <Choice
+                      key={value}
+                      label={eventTypeLabels[value]}
+                      selected={answers.eventType === value}
+                      disabled={saving}
+                      onClick={() => {
+                        setError('');
+                        setAnswers((current) => {
+                          const next = { ...current, eventType: value };
+                          if (value !== 'wedding') {
+                            delete next.ceremonies;
+                            delete next.couplePhotosReady;
+                          }
+                          return next;
+                        });
+                      }}
+                    />
+                  ))}
+                </div>
+              </fieldset>
+
+              {answers.eventType === 'wedding' && (
+                <>
+                  <fieldset>
+                    <legend className="mb-2 text-sm font-semibold">Quelles cérémonies souhaitez-vous indiquer ?</legend>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {ceremonyOptions.map(({ value, label }) => {
+                        const selected = answers.ceremonies?.includes(value) ?? false;
+                        return (
+                          <Choice
+                            key={value}
+                            label={label}
+                            selected={selected}
+                            disabled={saving}
+                            onClick={() => {
+                              setError('');
+                              setAnswers((current) => {
+                                const ceremonies = current.ceremonies ?? [];
+                                return {
+                                  ...current,
+                                  ceremonies: selected
+                                    ? ceremonies.filter((item) => item !== value)
+                                    : [...ceremonies, value],
+                                };
+                              });
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                  <fieldset>
+                    <legend className="mb-2 text-sm font-semibold">Avez-vous déjà les photos des mariés ?</legend>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Choice label="Oui, elles sont prêtes" selected={answers.couplePhotosReady === 'yes'} disabled={saving} onClick={() => { setError(''); setAnswers((current) => ({ ...current, couplePhotosReady: 'yes' })); }} />
+                      <Choice label="Pas encore" selected={answers.couplePhotosReady === 'not_yet'} disabled={saving} onClick={() => { setError(''); setAnswers((current) => ({ ...current, couplePhotosReady: 'not_yet' })); }} />
+                    </div>
+                  </fieldset>
+                </>
+              )}
+
+              <label className="block text-sm font-semibold">
+                Quelle est la date de l’événement ?
+                <input
+                  type="date"
+                  value={answers.eventDate ?? ''}
+                  onChange={(event) => {
+                    setError('');
+                    setAnswers((current) => ({
+                      ...current,
+                      eventDate: event.target.value || undefined,
+                      dateMode: event.target.value ? 'exact' : 'unknown',
+                    }));
+                  }}
+                  className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
+                />
+              </label>
+
+              <label className="block text-sm font-semibold">
+                Où aura lieu l’événement ?
+                <input
+                  value={answers.venueAddress ?? ''}
+                  onChange={(event) => setAnswers((current) => ({ ...current, venueAddress: event.target.value || undefined }))}
+                  maxLength={300}
+                  placeholder="Ville, adresse ou nom du lieu"
+                  className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
+                />
+              </label>
+
+              <label className="block text-sm font-semibold">
+                Quels prénoms ou noms faut-il afficher ?
+                <input
+                  value={answers.displayNames ?? ''}
+                  onChange={(event) => setAnswers((current) => ({ ...current, displayNames: event.target.value || undefined }))}
+                  maxLength={160}
+                  placeholder="Ex. les prénoms des mariés"
+                  className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
+                />
+              </label>
+
+              <label className="block text-sm font-semibold">
+                Quel programme souhaitez-vous indiquer ?
+                <textarea
+                  value={answers.program ?? ''}
+                  onChange={(event) => setAnswers((current) => ({ ...current, program: event.target.value || undefined }))}
+                  maxLength={3000}
+                  rows={3}
+                  placeholder="Les étapes importantes et leurs horaires, si vous les connaissez"
+                  className="mt-2 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
+                />
+              </label>
+
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold">Dans combien de temps souhaitez-vous recevoir la première version ?</legend>
+                <div className="grid gap-2">
+                  <Choice label="Dès que possible" selected={answers.firstVersionTiming === 'as_soon_as_possible'} disabled={saving} onClick={() => { setError(''); setAnswers((current) => ({ ...current, firstVersionTiming: 'as_soon_as_possible' })); }} />
+                  <Choice label="Dans la semaine" selected={answers.firstVersionTiming === 'within_week'} disabled={saving} onClick={() => { setError(''); setAnswers((current) => ({ ...current, firstVersionTiming: 'within_week' })); }} />
+                  <Choice label="Je n’ai pas de date précise" selected={answers.firstVersionTiming === 'no_date'} disabled={saving} onClick={() => { setError(''); setAnswers((current) => ({ ...current, firstVersionTiming: 'no_date' })); }} />
+                </div>
+              </fieldset>
+
+              {error && <ErrorMessage>{error}</ErrorMessage>}
+              <p className="text-xs leading-relaxed text-gray-400">Vos informations seront enregistrées quand vous envoyez cette demande.</p>
+            </form>
           )}
 
           {stage === 'complete' && (
@@ -610,10 +780,7 @@ export default function AcquisitionFlow() {
               <StoryArt name="photos" alt="" className="mx-auto mb-4 h-32 w-40 object-contain" />
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-violet-500/15 text-violet-300"><Check className="h-8 w-8" /></div>
               <h1 tabIndex={-1} className="mt-5 text-2xl font-extrabold outline-none sm:text-3xl">Merci ! Votre demande est enregistrée.</h1>
-              <p className="mt-3 text-sm text-gray-300">Référence {reference}. On vous recontacte sur WhatsApp.</p>
-              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-6 flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-[#25D366] px-5 py-4 font-extrabold text-gray-950">
-                <WhatsAppGlyph className="h-6 w-6" /> Écrire à Eventia sur WhatsApp
-              </a>
+              <p className="mt-3 text-sm leading-relaxed text-gray-300">Référence {reference}. Notre équipe vous contactera sur WhatsApp pour confirmer les informations et finaliser votre commande. Aucun paiement n’est effectué ici.</p>
             </section>
           )}
         </div>
@@ -638,7 +805,7 @@ export default function AcquisitionFlow() {
             )}
             {stage === 'confirmation' && (
               <button type="button" onClick={openChecklist} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-3 text-base font-extrabold text-white shadow-lg shadow-violet-950/60 transition hover:brightness-110">
-                Voir mes conseils pour avancer <ArrowRight className="h-5 w-5" />
+                Continuer <ArrowRight className="h-5 w-5" />
               </button>
             )}
             {stage === 'checklist' && (
@@ -651,8 +818,18 @@ export default function AcquisitionFlow() {
                 <button type="button" onClick={openChecklist} disabled={saving} className="inline-flex min-h-12 items-center gap-1 rounded-xl px-3 text-sm font-semibold text-violet-200 disabled:opacity-50">
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Retour
                 </button>
-                <button type="button" onClick={finish} disabled={saving || Boolean(error)} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-violet-400/35 px-3 text-sm font-bold text-violet-100 disabled:opacity-50">
-                  Terminer ma demande <Check className="h-4 w-4" aria-hidden="true" />
+                <button type="button" onClick={startOrder} disabled={saving} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-violet-600 px-3 text-sm font-bold text-white disabled:opacity-50">
+                  Je veux commander mon invitation <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+            {stage === 'orderDetails' && (
+              <div className="flex items-stretch gap-2">
+                <button type="button" onClick={() => { setError(''); setStage('assessment'); setResumeStage('assessment'); }} disabled={saving} className="inline-flex min-h-12 items-center gap-1 rounded-xl px-3 text-sm font-semibold text-violet-200 disabled:opacity-50">
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Retour
+                </button>
+                <button type="submit" form="acquisition-order" disabled={saving} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-violet-600 px-3 text-sm font-bold text-white disabled:opacity-50">
+                  {saving ? <><LoaderCircle className="h-4 w-4 animate-spin" /> Enregistrement…</> : <>Envoyer ma demande <Check className="h-4 w-4" aria-hidden="true" /></>}
                 </button>
               </div>
             )}

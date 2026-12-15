@@ -51,7 +51,11 @@ test('local drafts expire and reject corrupt or completed state', () => {
 
 test('local draft serialization strips free text and personal event details', () => {
   const draft = acquisitionDraft({ reference: 'EVT-ABCDEF12', stage: 'questions', questionIndex: 99,
-    answers: { organizer: 'family', displayNames: 'Private names', notes: 'Private details', city: 'Private city' },
+    answers: {
+      organizer: 'family', displayNames: 'Private names', notes: 'Private details',
+      city: 'Private city', venueAddress: 'Private address', program: 'Private program',
+      couplePhotosReady: 'yes', firstVersionTiming: 'within_week',
+    },
   }, 1_000);
   assert.deepEqual(draft.answers, { organizer: 'family' });
   assert.equal(restoreAcquisitionDraft(JSON.stringify(draft), 7, 2_000).questionIndex, 6);
@@ -100,6 +104,34 @@ test('quick requests retain the focused invitation, list and table answers', () 
   assert.equal(brief.guestListPreparation, 'almost_complete');
   assert.equal(brief.listFinalizationTiming, 'this_month');
   assert.equal(brief.guestTableOrganization, 'yes');
+});
+
+test('quick order requests retain order details but remove wedding-only answers for other events', () => {
+  const parsed = schema.acquisitionAnswersSchema.safeParse({
+    eventType: 'wedding',
+    dateMode: 'exact',
+    eventDate: '2027-05-01',
+    venueAddress: 'Kinshasa',
+    ceremonies: ['civil', 'religious'],
+    displayNames: 'Aline et David',
+    program: 'Cérémonie à 14 h',
+    firstVersionTiming: 'within_week',
+    couplePhotosReady: 'not_yet',
+  });
+  assert.equal(parsed.success, true);
+  const brief = schema.activeAcquisitionAnswers(parsed.data, 'quick');
+  assert.equal(brief.eventDate, '2027-05-01');
+  assert.deepEqual(brief.ceremonies, ['civil', 'religious']);
+  assert.equal(brief.displayNames, 'Aline et David');
+  assert.equal(brief.program, 'Cérémonie à 14 h');
+  assert.equal(brief.firstVersionTiming, 'within_week');
+  assert.equal(brief.couplePhotosReady, 'not_yet');
+
+  const otherEvent = schema.activeAcquisitionAnswers({
+    eventType: 'birthday',
+    couplePhotosReady: 'yes',
+  }, 'quick');
+  assert.equal(otherEvent.couplePhotosReady, undefined);
 });
 
 test('current quantity mode filters stale values from earlier selections', () => {

@@ -68,28 +68,22 @@ function recommendedNextStep(answers: AcquisitionAnswers): string {
   const targetDate = answers.listFinalizationTiming;
 
   if (sendTiming === 'this_week' || sendTiming === 'two_to_four_weeks') {
-    if (listStatus === 'complete_with_phones') {
-      return 'Votre liste est prête : vérifiez une dernière fois les numéros, puis commandez votre invitation et commencez l’envoi sans tarder.';
-    }
-    return 'Votre envoi approche : complétez la liste et les numéros de téléphone, puis commandez votre invitation pour commencer l’envoi à temps.';
+    return 'Vous voulez envoyer bientôt. Commandez votre invitation maintenant pour lancer sa création, puis envoyez-la dès que votre liste est prête.';
   }
 
-  if (targetDate === 'this_week' && listStatus !== 'complete_with_phones') {
-    return 'Vous souhaitez finaliser votre liste cette semaine : rassemblez les noms et vérifiez les numéros pour pouvoir préparer l’envoi.';
+  if (listStatus === 'complete_with_phones') {
+    return 'Votre liste est prête. Vous pouvez commander l’invitation et commencer les envois en laissant à vos invités le temps de s’organiser.';
   }
-  if (targetDate === 'no_date' || sendTiming === 'undecided' || !sendTiming) {
-    return 'Fixez une date pour terminer votre liste : vous saurez ainsi quand commander votre invitation et commencer les envois.';
+
+  if (targetDate === 'this_week' || listStatus === 'not_started' || listStatus === 'few_names' || listStatus === 'almost_complete') {
+    return 'Rassemblez les noms et les numéros pour compléter votre liste. Vous pouvez commander l’invitation dès maintenant et la préparer pendant ce temps.';
   }
+
   if (!listStatus) {
-    return 'Précisez l’état de votre liste et la date souhaitée pour sa finalisation afin de planifier l’envoi.';
+    return 'Choisissez quand terminer votre liste. Vous pouvez déjà commander l’invitation pour commencer sa création.';
   }
-  if (listStatus === 'not_started') {
-    return 'Commencez par réunir les noms et les numéros de téléphone. Une liste prête vous permettra de commander l’invitation et de lancer les envois plus sereinement.';
-  }
-  if (listStatus === 'few_names' || listStatus === 'almost_complete') {
-    return 'Complétez la liste et vérifiez les numéros dès maintenant, afin de pouvoir commander l’invitation et commencer les envois assez tôt.';
-  }
-  return 'Votre liste est complète : vous pouvez commander l’invitation et commencer les envois en laissant à vos invités le temps de s’organiser.';
+
+  return 'Vous pouvez commander l’invitation dès maintenant et choisir avec notre équipe quand commencer les envois.';
 }
 
 export function getAcquisitionAssessment(answers: AcquisitionAnswers): AcquisitionAssessment {

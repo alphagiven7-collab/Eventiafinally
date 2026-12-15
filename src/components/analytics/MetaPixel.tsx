@@ -173,7 +173,7 @@ export default function MetaPixel({ pixelId }: { pixelId: string }) {
 
   if (!eligible || !enabled) return null;
 
-  const buttonClass = 'min-h-10 rounded-lg border border-violet-200 px-3 py-1.5 text-xs font-semibold text-violet-950 hover:bg-violet-50 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-50 dark:border-violet-800 dark:text-violet-100 dark:hover:bg-violet-950';
+  const buttonClass = 'min-h-9 rounded-lg border border-violet-200 px-2.5 py-1 text-[11px] font-semibold text-violet-950 hover:bg-violet-50 focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-50 dark:border-violet-800 dark:text-violet-100 dark:hover:bg-violet-950';
   const showConsentBanner = !gpc && (status === 'unknown' || error);
   const disclosure = 'Si vous l’autorisez, Eventia envoie à Meta la page consultée, votre adresse IP, des informations sur votre navigateur et, s’ils existent, les cookies Meta. Pour mesurer une demande ou un paiement, votre numéro peut être transmis sous forme hachée. Le hachage le rend moins directement lisible, mais pas anonyme. Vos réponses détaillées au formulaire ne sont pas envoyées.';
 
@@ -182,15 +182,15 @@ export default function MetaPixel({ pixelId }: { pixelId: string }) {
       {showConsentBanner && (
         <aside
           aria-label="Choix de mesure publicitaire"
-          className="fixed inset-x-3 bottom-24 z-50 mx-auto max-w-xl rounded-xl border border-gray-200 bg-white p-3 text-gray-800 shadow-lg sm:inset-x-5 sm:p-4 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+          className="fixed inset-x-3 bottom-24 z-50 mx-auto max-w-xl rounded-xl border border-gray-200 bg-white p-2 text-gray-800 shadow-lg sm:inset-x-5 sm:p-2.5 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
         >
-          <p className="text-sm font-semibold">Aidez-nous à mesurer nos publicités.</p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <p className="text-xs font-semibold">Aidez-nous à mesurer nos publicités.</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <button type="button" className={buttonClass} disabled={saving} onClick={() => void chooseConsent(true)}>Accepter la mesure</button>
             <button type="button" className={buttonClass} disabled={saving} onClick={() => void chooseConsent(false)}>Continuer sans accepter</button>
             <button
               type="button"
-              className="min-h-10 rounded-lg px-3 py-1.5 text-xs font-semibold text-violet-700 underline underline-offset-2 hover:text-violet-900 focus-visible:outline-2 focus-visible:outline-violet-500 dark:text-violet-300 dark:hover:text-violet-100"
+              className="min-h-9 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-violet-700 underline underline-offset-2 hover:text-violet-900 focus-visible:outline-2 focus-visible:outline-violet-500 dark:text-violet-300 dark:hover:text-violet-100"
               aria-expanded={showDetails}
               onClick={() => setShowDetails((current) => !current)}
             >

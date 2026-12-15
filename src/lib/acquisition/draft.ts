@@ -1,6 +1,6 @@
 import { acquisitionAnswersSchema, answersForLocalDraft, type AcquisitionAnswers } from './schema';
 
-export type AcquisitionResumeStage = 'questions' | 'confirmation' | 'checklist' | 'assessment';
+export type AcquisitionResumeStage = 'questions' | 'confirmation' | 'checklist' | 'assessment' | 'orderDetails';
 
 export const ACQUISITION_DRAFT_LIFETIME = 24 * 60 * 60 * 1000;
 const LAST_CHECKLIST_INDEX = 0;
@@ -41,7 +41,7 @@ export function restoreAcquisitionDraft(raw: string, questionCount: number, now 
     if (saved.expiresAt !== undefined && (typeof saved.expiresAt !== 'number' || !Number.isFinite(saved.expiresAt) || saved.expiresAt <= now)) return null;
     // Recover drafts written by the previous version while it showed the contact screen.
     const stage = saved.stage === 'contact' ? saved.resumeStage || 'questions' : saved.stage;
-    if (stage !== 'questions' && stage !== 'confirmation' && stage !== 'checklist' && stage !== 'assessment') return null;
+    if (stage !== 'questions' && stage !== 'confirmation' && stage !== 'checklist' && stage !== 'assessment' && stage !== 'orderDetails') return null;
     const parsed = acquisitionAnswersSchema.safeParse(saved.answers);
     if (!parsed.success) return null;
     return acquisitionDraft({

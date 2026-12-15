@@ -43,6 +43,8 @@ export const acquisitionAnswersSchema = z.object({
   guestListPreparation: z.enum(['not_started', 'few_names', 'almost_complete', 'complete_with_phones']).optional(),
   listFinalizationTiming: z.enum(['this_week', 'this_month', 'two_to_three_months', 'no_date']).optional(),
   guestTableOrganization: z.enum(['yes', 'later', 'no']).optional(),
+  firstVersionTiming: z.enum(['as_soon_as_possible', 'within_week', 'no_date']).optional(),
+  couplePhotosReady: z.enum(['yes', 'not_yet']).optional(),
   eventTiming: z.enum(['under_month', 'one_to_three_months', 'three_to_six_months', 'over_six_months']).optional(),
   quantityBand: z.enum(['under_50', '50_100', '100_150', '150_200', '200_250', '250_300', 'over_300']).optional(),
   organizer: z.enum(['self', 'family', 'planner']).optional(),
@@ -111,7 +113,8 @@ export type AcquisitionAnswers = z.infer<typeof acquisitionAnswersSchema>;
 export type AcquisitionSubmission = z.infer<typeof acquisitionSubmissionSchema>;
 
 const QUICK_ANSWER_KEYS = [
-  'eventType', 'dateMode', 'eventDate', 'eventPeriod', 'city', 'cityUnknown', 'quantityMode', 'quantity',
+  'eventType', 'dateMode', 'eventDate', 'eventPeriod', 'venueAddress', 'ceremonies', 'displayNames',
+  'program', 'firstVersionTiming', 'couplePhotosReady', 'city', 'cityUnknown', 'quantityMode', 'quantity',
   'people', 'couples', 'couplesUnknown', 'quantityMin', 'quantityMax', 'startTiming',
   'preferredContactDate', 'preferredContactTime',
   'invitationSendTiming', 'guestListPreparation', 'listFinalizationTiming', 'guestTableOrganization',
@@ -141,6 +144,10 @@ const STEP_ANSWER_KEYS: Record<string, readonly (keyof AcquisitionAnswers)[]> = 
   guestListPreparation: ['guestListPreparation'],
   listFinalizationTiming: ['listFinalizationTiming'],
   guestTableOrganization: ['guestTableOrganization'],
+  orderDetails: [
+    'eventType', 'dateMode', 'eventDate', 'venueAddress', 'ceremonies',
+    'displayNames', 'program', 'firstVersionTiming', 'couplePhotosReady',
+  ],
   organizer: ['organizer'],
   invitationMethod: ['invitationMethod'],
   rsvpMethod: ['rsvpMethod'],
@@ -219,8 +226,8 @@ export function activeAcquisitionAnswers(
       delete active.quantityMax;
   }
 
-  if (mode === 'quick') return active;
   if (active.eventType !== 'wedding') delete active.ceremonies;
+  if (active.eventType !== 'wedding') delete active.couplePhotosReady;
   if (active.eventType !== 'birthday') {
     delete active.age;
     delete active.eventTheme;
@@ -235,6 +242,7 @@ export function activeAcquisitionAnswers(
       : ['principal'],
   );
   if (active.venues) active.venues = active.venues.filter((venue) => allowedCeremonies.has(venue.ceremony));
+  if (mode === 'quick') return active;
   return active;
 }
 

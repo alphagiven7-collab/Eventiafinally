@@ -25,7 +25,7 @@ test('adapts the recommendation to invitation urgency and list readiness', () =>
   });
 
   assert.deepEqual(assessment.context, ['Dans la semaine', '150 à 200 invitations']);
-  assert.match(assessment.priority, /Votre envoi approche/);
+  assert.match(assessment.priority, /Vous voulez envoyer bientôt/);
   assert.match(assessment.priority, /Regrouper les invités et les tables au même endroit/);
   assert.deepEqual(assessment.details.map(({ label }) => label), [
     'Délai souhaité pour envoyer',
@@ -45,7 +45,7 @@ test('recommends setting a list deadline when neither sending nor finalization i
     guestTableOrganization: 'later',
   });
 
-  assert.match(assessment.priority, /Fixez une date pour terminer votre liste/);
+  assert.match(assessment.priority, /Rassemblez les noms et les numéros/);
   assert.match(assessment.priority, /ajouter les tables plus tard/);
 });
 

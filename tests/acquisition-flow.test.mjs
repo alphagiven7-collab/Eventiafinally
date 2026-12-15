@@ -21,15 +21,38 @@ const { normalizeAcquisitionPhone } = require(resolve(root, 'src/lib/acquisition
 const { preparationPriorities, scorePreparation } = require(resolve(root, 'src/lib/acquisition/readiness.ts'));
 const { acquisitionDraft, restoreAcquisitionDraft, ACQUISITION_DRAFT_LIFETIME } = require(resolve(root, 'src/lib/acquisition/draft.ts'));
 
-test('a recovered evaluation survives repeated reloads at the contact screen', () => {
+test('a saved request survives repeated reloads on the result screen', () => {
   const answers = { eventTiming: 'one_to_three_months', quantityBand: '50_100', quantityMode: 'exact', quantity: 100 };
-  let draft = acquisitionDraft({ reference: 'EVT-ABCDEF12', stage: 'checklist', questionIndex: 6, answers }, 1_000);
+  let draft = acquisitionDraft({ reference: 'EVT-ABCDEF12', stage: 'confirmation', questionIndex: 2, answers }, 1_000);
   for (let reload = 0; reload < 3; reload += 1) {
     const restored = restoreAcquisitionDraft(JSON.stringify(draft), 7, 2_000 + reload);
-    assert.equal(restored.stage, 'checklist');
+    assert.equal(restored.stage, 'confirmation');
     assert.deepEqual(restored.answers, answers);
     draft = acquisitionDraft(restored, 3_000 + reload);
   }
+});
+
+test('legacy checklist and assessment drafts resume on the result screen', () => {
+  for (const stage of ['checklist', 'assessment']) {
+    const restored = restoreAcquisitionDraft(JSON.stringify({
+      reference: 'EVT-ABCDEF12',
+      stage,
+      questionIndex: 2,
+      answers: {},
+    }), 3, 1_000);
+    assert.equal(restored.stage, 'confirmation');
+  }
+});
+
+test('a saved draft at the removed final question resumes on the result screen', () => {
+  const restored = restoreAcquisitionDraft(JSON.stringify({
+    reference: 'EVT-ABCDEF12',
+    stage: 'questions',
+    questionIndex: 3,
+    answers: { listFinalizationTiming: 'this_month' },
+  }), 3, 1_000);
+  assert.equal(restored.stage, 'confirmation');
+  assert.equal(restored.answers.listFinalizationTiming, 'this_month');
 });
 
 test('legacy contact-stage drafts retain their answers and resume position', () => {

@@ -9,15 +9,6 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { StoryArt } from '@/components/brand/StoryArt';
-import AcquisitionAssessment from '@/components/acquisition/AcquisitionAssessment';
-import { WhatsAppGlyph } from '@/components/landing/WhatsAppFloat';
-import { TEAM_WHATSAPP_URL } from '@/constants/contact';
-import {
-  DISCOUNTED_PRICE_PER_GUEST_USD,
-  GUEST_DISCOUNT_PERCENT,
-  GUEST_DISCOUNT_THRESHOLD,
-  PRICE_PER_GUEST_USD,
-} from '@/constants/pricing';
 import {
   activeAcquisitionAnswers,
   quantityInputFromAnswers,
@@ -25,34 +16,28 @@ import {
 } from '@/lib/acquisition/schema';
 import { calculateAcquisitionEstimate, formatAcquisitionUsd } from '@/lib/acquisition/pricing';
 import { normalizeAcquisitionPhone } from '@/lib/acquisition/phone';
-import { getAcquisitionAssessment } from '@/lib/acquisition/assessment';
 import { acquisitionDraft, restoreAcquisitionDraft, type AcquisitionResumeStage } from '@/lib/acquisition/draft';
 import { trackPixel, trackPixelCustom, trackSavedMetaLead } from '@/lib/analytics/pixel';
 
 type ContactDetails = { name: string; phone: string };
 type Stage = 'contact' | AcquisitionResumeStage | 'complete';
-type QuestionId = 'invitationSendTiming' | 'quantity' | 'guestListPreparation' | 'listFinalizationTiming';
+type QuestionId = 'invitationSendTiming' | 'quantity' | 'guestListPreparation';
 type Question = {
   id: QuestionId;
   step: number;
   title: string;
   art: QuestionArt;
 };
-type QuestionArt = 'calendar' | 'guests' | 'share';
+type QuestionArt = 'calendar' | 'guests';
 type Option<T extends string | boolean> = { value: T; label: string };
-type ChecklistKey = 'guestTableOrganization';
-type ChecklistQuestion = {
-  [K in ChecklistKey]: { key: K; title: string; art: QuestionArt; options: readonly Option<NonNullable<AcquisitionAnswers[K]>>[] };
-}[ChecklistKey];
 
 const REQUEST_KEY = 'eventia-acquisition-request-key-v2';
 const FLOW_STATE_KEY = 'eventia-acquisition-flow-v2';
 
 const questions: Question[] = [
   { id: 'invitationSendTiming', step: 1, title: 'Quand souhaitez-vous envoyer vos invitations ?', art: 'calendar' },
-  { id: 'quantity', step: 2, title: 'Combien d’invitations pensez-vous envoyer ?', art: 'guests' },
-  { id: 'guestListPreparation', step: 3, title: 'Où en est votre liste d’invités ?', art: 'guests' },
-  { id: 'listFinalizationTiming', step: 4, title: 'Dans combien de temps souhaitez-vous finaliser votre liste ?', art: 'calendar' },
+  { id: 'quantity', step: 2, title: 'Combien d’invitations prévoyez-vous d’envoyer ?', art: 'guests' },
+  { id: 'guestListPreparation', step: 3, title: 'Avez-vous déjà préparé votre liste d’invités ?', art: 'guests' },
 ];
 
 const quantityBands = [
@@ -73,36 +58,15 @@ const invitationSendTimingOptions: readonly Option<NonNullable<AcquisitionAnswer
   { value: 'undecided', label: 'Je ne sais pas encore' },
 ];
 const guestListPreparationOptions: readonly Option<NonNullable<AcquisitionAnswers['guestListPreparation']>>[] = [
-  { value: 'not_started', label: 'Pas commencée' },
-  { value: 'few_names', label: 'Quelques noms notés' },
-  { value: 'almost_complete', label: 'Liste presque complète' },
-  { value: 'complete_with_phones', label: 'Liste complète avec numéros de téléphone' },
-];
-const listFinalizationTimingOptions: readonly Option<NonNullable<AcquisitionAnswers['listFinalizationTiming']>>[] = [
-  { value: 'this_week', label: 'Cette semaine' },
-  { value: 'this_month', label: 'Ce mois-ci' },
-  { value: 'two_to_three_months', label: 'Dans 2 à 3 mois' },
-  { value: 'no_date', label: 'Pas de date précise' },
-];
-
-const checklistQuestions: readonly ChecklistQuestion[] = [
-  {
-    key: 'guestTableOrganization',
-    title: 'Voulez-vous organiser vos invités et vos tables au même endroit ?',
-    art: 'share',
-    options: [
-      { value: 'yes', label: 'Oui, je veux voir comment ça marche' },
-      { value: 'later', label: 'Peut-être plus tard' },
-      { value: 'no', label: 'Non' },
-    ],
-  },
+  { value: 'not_started', label: 'Pas encore' },
+  { value: 'few_names', label: 'Je l’ai commencée' },
+  { value: 'complete_with_phones', label: 'Elle est prête avec les numéros de téléphone' },
 ];
 
 const stepKey: Record<QuestionId, keyof AcquisitionAnswers> = {
   invitationSendTiming: 'invitationSendTiming',
   quantity: 'quantityBand',
   guestListPreparation: 'guestListPreparation',
-  listFinalizationTiming: 'listFinalizationTiming',
 };
 
 function filterPhoneInput(value: string): string {
@@ -115,7 +79,6 @@ export default function AcquisitionFlow() {
   const [stage, setStage] = useState<Stage>('contact');
   const [resumeStage, setResumeStage] = useState<AcquisitionResumeStage>('questions');
   const [questionIndex, setQuestionIndex] = useState(0);
-  const [checklistIndex, setChecklistIndex] = useState(0);
   const [answers, setAnswers] = useState<AcquisitionAnswers>({});
   const [contact, setContact] = useState<ContactDetails>({ name: '', phone: '' });
   const [reference, setReference] = useState('');
@@ -130,8 +93,6 @@ export default function AcquisitionFlow() {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const estimate = useMemo(() => calculateAcquisitionEstimate(quantityInputFromAnswers(answers)), [answers]);
-  const assessment = useMemo(() => getAcquisitionAssessment(answers), [answers]);
-  const currentChecklistQuestion = checklistQuestions[checklistIndex];
 
   useEffect(() => {
     try {
@@ -146,7 +107,6 @@ export default function AcquisitionFlow() {
           setReference(draft.reference);
           setResumeStage(draft.stage);
           setQuestionIndex(draft.questionIndex);
-          setChecklistIndex(draft.checklistIndex);
         } else {
           keyRef.current = '';
           window.sessionStorage.removeItem(FLOW_STATE_KEY);
@@ -171,20 +131,19 @@ export default function AcquisitionFlow() {
         reference,
         stage: stage === 'contact' ? resumeStage : stage,
         questionIndex,
-        checklistIndex,
         answers,
       })));
     } catch {
       // The server record remains available if browser storage is disabled.
     }
-  }, [answers, checklistIndex, questionIndex, reference, resumeStage, stage]);
+  }, [answers, questionIndex, reference, resumeStage, stage]);
 
   useEffect(() => {
     const main = mainRef.current;
     if (!main || stage === 'contact') return;
     main.scrollTo({ top: 0, behavior: 'instant' });
     main.querySelector<HTMLElement>('h1[tabindex="-1"]')?.focus({ preventScroll: true });
-  }, [stage, questionIndex, checklistIndex]);
+  }, [stage, questionIndex]);
 
   useEffect(() => {
     const updateViewport = () => {
@@ -231,7 +190,7 @@ export default function AcquisitionFlow() {
   ): Promise<string | null> => {
     if (savingRef.current) return null;
     if (!contactAgreementRef.current) {
-      reportError('Enregistrez vos coordonnées pour demander à être recontacté(e).');
+      reportError('Saisissez vos coordonnées pour recevoir une réponse.');
       return null;
     }
     savingRef.current = true;
@@ -384,44 +343,6 @@ export default function AcquisitionFlow() {
     setResumeStage('confirmation');
   };
 
-  const answerChecklist = async (value?: NonNullable<AcquisitionAnswers[ChecklistKey]>) => {
-    if (saving || savingRef.current) return;
-    const { key } = currentChecklistQuestion;
-    const active = activeAcquisitionAnswers(answers, 'quick');
-    const skippedSteps = (active.skippedSteps ?? []).filter((step) => step !== key);
-    const nextAnswers: AcquisitionAnswers = { ...active, skippedSteps };
-    if (value === undefined) {
-      skippedSteps.push(key);
-      delete nextAnswers[key];
-    } else {
-      Object.assign(nextAnswers, { [key]: value });
-    }
-    if (!await saveRequest(nextAnswers)) return;
-    setAnswers(nextAnswers);
-    if (checklistIndex + 1 < checklistQuestions.length) {
-      setChecklistIndex(checklistIndex + 1);
-    } else {
-      setStage('assessment');
-      setResumeStage('assessment');
-    }
-  };
-
-  const openChecklist = () => {
-    setError('');
-    setStage('checklist');
-    setResumeStage('checklist');
-  };
-
-  const backFromChecklist = () => {
-    setError('');
-    if (checklistIndex > 0) {
-      setChecklistIndex(checklistIndex - 1);
-    } else {
-      setStage('confirmation');
-      setResumeStage('confirmation');
-    }
-  };
-
   const completeEvaluation = () => {
     trackPixel('CompleteRegistration', { content_name: 'acquisition_demande' });
     setStage('complete');
@@ -438,11 +359,6 @@ export default function AcquisitionFlow() {
     completeEvaluation();
   };
 
-  const tableOrganizationRequest = answers.guestTableOrganization === 'yes'
-    ? ' Je souhaite aussi organiser ma liste d’invités et mes tables au même endroit.'
-    : '';
-  const whatsappText = `Bonjour, je souhaite parler de ma demande Eventia ${reference}${estimate?.totalMaxCents != null ? ` (estimation : ${formatAcquisitionUsd(estimate.totalMaxCents)})` : ''}.${tableOrganizationRequest}`;
-  const whatsappUrl = `${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(whatsappText)}`;
   const currentQuestion = questions[questionIndex];
   const estimateText = estimate?.totalMaxCents != null ? formatAcquisitionUsd(estimate.totalMaxCents) : undefined;
 
@@ -468,9 +384,12 @@ export default function AcquisitionFlow() {
         case 'invitationSendTiming':
           return <OptionChoices options={invitationSendTimingOptions} selected={answers.invitationSendTiming} onSelect={(value) => void chooseAnswer('invitationSendTiming', value)} saving={saving} />;
         case 'guestListPreparation':
-          return <OptionChoices options={guestListPreparationOptions} selected={answers.guestListPreparation} onSelect={(value) => void chooseAnswer('guestListPreparation', value)} saving={saving} />;
-        case 'listFinalizationTiming':
-          return <OptionChoices options={listFinalizationTimingOptions} selected={answers.listFinalizationTiming} onSelect={(value) => void chooseAnswer('listFinalizationTiming', value)} saving={saving} />;
+          return <OptionChoices
+            options={guestListPreparationOptions}
+            selected={answers.guestListPreparation === 'almost_complete' ? 'few_names' : answers.guestListPreparation}
+            onSelect={(value) => void chooseAnswer('guestListPreparation', value)}
+            saving={saving}
+          />;
       }
     })();
 
@@ -493,16 +412,13 @@ export default function AcquisitionFlow() {
           {stage === 'contact' && (
             <form id="acquisition-contact" onSubmit={(event) => { event.preventDefault(); void submitContact(); }} aria-describedby="contact-purpose">
               <div className="flex items-center justify-between gap-2 overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
-                <h1 className="text-sm font-bold leading-snug text-violet-100 sm:text-base">Préparons vos invitations</h1>
+                <h1 className="text-sm font-bold leading-snug text-violet-100 sm:text-base">Commander vos invitations</h1>
                 <StoryArt name="welcome" alt="" className="h-16 w-20 shrink-0 object-contain" />
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-gray-300">Répondez à quelques questions sur votre liste et le délai d’envoi pour estimer le coût de vos invitations et savoir par où commencer.</p>
-              <Link href="/exemples" className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-violet-400/40 px-4 py-2 text-sm font-semibold text-violet-200 hover:bg-violet-950/60">
-                Voir un exemplaire
-              </Link>
-              {reference && <p className="mt-3 text-sm text-violet-200">Votre évaluation a été retrouvée. Ressaisissez vos coordonnées pour la reprendre.</p>}
+              <p className="mt-3 text-sm leading-relaxed text-gray-300">Répondez à quelques questions pour commencer votre commande.</p>
+              {reference && <p className="mt-3 text-sm text-violet-200">Votre demande a été retrouvée. Saisissez vos coordonnées pour la reprendre.</p>}
               <label className="mt-5 block text-sm font-semibold">
-                Votre nom
+                Votre nom complet
                 <input
                   autoComplete="name"
                   required
@@ -527,15 +443,15 @@ export default function AcquisitionFlow() {
                   className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
                 />
               </label>
-              <p id="contact-purpose" className="mt-5 text-xs leading-relaxed text-gray-300">Après votre estimation, notre équipe vous contacte sur WhatsApp pour répondre à vos questions. La demande est sans engagement et aucun paiement n’est effectué ici.</p>
+              <p id="contact-purpose" className="mt-5 text-xs leading-relaxed text-gray-300">Votre demande ne vous engage pas. Aucun paiement n’est demandé ici. Notre équipe vous répondra sur WhatsApp après l’estimation.</p>
               {error && <ErrorMessage>{error}</ErrorMessage>}
-              <p className="mt-5 text-xs leading-relaxed text-gray-500">La mesure publicitaire est facultative. Vous pourrez l’autoriser ou la refuser dans les préférences publicitaires.</p>
+              <p className="mt-5 text-xs leading-relaxed text-gray-500">Le suivi publicitaire est facultatif. Vous pouvez l’accepter ou le refuser dans vos préférences.</p>
             </form>
           )}
 
           {stage === 'questions' && (
             <QuestionPanel
-              label="Vos invitations"
+              label="Votre demande"
               number={questionIndex + 1}
               total={questions.length}
               title={currentQuestion.title}
@@ -552,68 +468,29 @@ export default function AcquisitionFlow() {
             <section>
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h1 tabIndex={-1} className="text-2xl font-extrabold outline-none sm:text-3xl">Vos invitations</h1>
-                  <p className="mt-2 text-sm text-gray-300">Demande enregistrée · {reference}</p>
+                  <h1 tabIndex={-1} className="text-2xl font-extrabold outline-none sm:text-3xl">Votre estimation</h1>
+                  <p className="mt-2 text-sm text-gray-300">Demande enregistrée. Référence : {reference}.</p>
                 </div>
                 <StoryArt name="envelope" alt="" className="h-16 w-20 shrink-0 object-contain" />
               </div>
               <div className="mt-5 rounded-2xl border border-violet-800 bg-violet-950/60 p-5">
                 <p className="text-sm text-violet-200">Estimation indicative</p>
                 <p className="mt-2 text-2xl font-extrabold text-white sm:text-3xl">{estimateText ? `Jusqu’à ${estimateText}` : 'À préciser ensemble'}</p>
-                {estimateText && <p className="mt-2 text-xs leading-relaxed text-violet-200">{formatAcquisitionUsd(PRICE_PER_GUEST_USD * 100)} par invitation jusqu’à {GUEST_DISCOUNT_THRESHOLD}, puis {GUEST_DISCOUNT_PERCENT} % de réduction ({formatAcquisitionUsd(DISCOUNTED_PRICE_PER_GUEST_USD * 100)}) sur chaque invitation supplémentaire. Estimation calculée sur le haut de la tranche choisie.</p>}
-                {answers.quantityBand === 'over_300' && <p className="mt-2 text-xs text-violet-200">Pour « Plus de 300 », l’estimation est calculée sur une base de 350 invitations.</p>}
+                {answers.quantityBand === 'over_300' && <p className="mt-2 text-xs text-violet-200">Estimation calculée sur 350 invitations.</p>}
               </div>
-              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full border border-[#25D366]/40 bg-[#25D366]/10 px-4 py-2 text-sm font-bold text-[#8df0ad] transition hover:bg-[#25D366]/20">
-                <WhatsAppGlyph className="h-4 w-4" /> Parler de mon invitation
-              </a>
+              <Link href="/exemples" className="mt-4 inline-flex min-h-11 items-center rounded-xl border border-violet-400/40 px-4 py-2 text-sm font-semibold text-violet-200 hover:bg-violet-950/60">
+                Voir nos modèles d’invitations
+              </Link>
               {error && <ErrorMessage>{error}</ErrorMessage>}
             </section>
-          )}
-
-          {stage === 'checklist' && (
-            <QuestionPanel
-              label="Vos invités et vos tables"
-              number={checklistIndex + 1}
-              total={checklistQuestions.length}
-              title={currentChecklistQuestion.title}
-              art={currentChecklistQuestion.art}
-              saving={saving}
-              error={error}
-              onBack={backFromChecklist}
-            >
-              <div className="grid gap-2">
-                {currentChecklistQuestion.options.map(({ value, label }) => (
-                  <Choice
-                    key={value}
-                    label={label}
-                    selected={answers[currentChecklistQuestion.key] === value}
-                    onClick={() => void answerChecklist(value)}
-                    disabled={saving}
-                  />
-                ))}
-              </div>
-            </QuestionPanel>
-          )}
-
-          {stage === 'assessment' && (
-            <AcquisitionAssessment
-              assessment={assessment}
-              reference={reference}
-              estimate={estimateText}
-              guestTableOrganization={answers.guestTableOrganization}
-              whatsappUrl={whatsappUrl}
-            />
           )}
 
           {stage === 'complete' && (
             <section className="pt-12 text-center">
               <StoryArt name="photos" alt="" className="mx-auto mb-4 h-32 w-40 object-contain" />
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-violet-500/15 text-violet-300"><Check className="h-8 w-8" /></div>
-              <h1 tabIndex={-1} className="mt-5 text-2xl font-extrabold outline-none sm:text-3xl">Merci ! Votre demande est enregistrée.</h1>
-              <p className="mt-3 text-sm text-gray-300">Référence {reference}. On vous recontacte sur WhatsApp.</p>
-              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-6 flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-[#25D366] px-5 py-4 font-extrabold text-gray-950">
-                <WhatsAppGlyph className="h-6 w-6" /> Écrire à Eventia sur WhatsApp
-              </a>
+              <h1 tabIndex={-1} className="mt-5 text-2xl font-extrabold outline-none sm:text-3xl">Merci, votre demande est enregistrée.</h1>
+              <p className="mt-3 text-sm text-gray-300">Référence : {reference}. Notre équipe vous contactera sur WhatsApp.</p>
             </section>
           )}
         </div>
@@ -636,24 +513,9 @@ export default function AcquisitionFlow() {
               </div>
             )}
             {stage === 'confirmation' && (
-              <button type="button" onClick={openChecklist} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-3 text-base font-extrabold text-white shadow-lg shadow-violet-950/60 transition hover:brightness-110">
-                Voir mes conseils pour avancer <ArrowRight className="h-5 w-5" />
+              <button type="button" onClick={finish} disabled={saving || Boolean(error)} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-3 text-base font-extrabold text-white shadow-lg shadow-violet-950/60 transition hover:brightness-110 disabled:opacity-50">
+                Terminer ma demande <ArrowRight className="h-5 w-5" />
               </button>
-            )}
-            {stage === 'checklist' && (
-              <button type="button" onClick={() => void answerChecklist()} disabled={saving} className="min-h-12 rounded-xl border border-gray-700 px-3 text-sm font-semibold text-gray-200 disabled:opacity-50">
-                Passer
-              </button>
-            )}
-            {stage === 'assessment' && (
-              <div className="flex items-stretch gap-2">
-                <button type="button" onClick={openChecklist} disabled={saving} className="inline-flex min-h-12 items-center gap-1 rounded-xl px-3 text-sm font-semibold text-violet-200 disabled:opacity-50">
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Retour
-                </button>
-                <button type="button" onClick={finish} disabled={saving || Boolean(error)} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-violet-400/35 px-3 text-sm font-bold text-violet-100 disabled:opacity-50">
-                  Terminer ma demande <Check className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
             )}
           </div>
         </footer>

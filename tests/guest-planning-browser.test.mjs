@@ -120,7 +120,7 @@ test(
       const summary = await page.$eval('section[aria-label="Résumé de ma liste"]', (node) => node.innerText);
       assert.match(summary, /6\s+personnes uniques/);
       assert.match(summary, /2\s+invitations prévues/);
-      assert.match(summary, /4 personnes · 1 invitations prévues/);
+      assert.match(summary, /4 personnes · 1 invitation prévue/);
       assert.match(summary, /6 personnes · 2 invitations prévues/);
       await page.click('article input[type=checkbox]');
       await clickText('Appliquer aux fiches sélectionnées');

@@ -252,13 +252,12 @@ export default function GuestPlanner() {
   return (
     <fieldset disabled={saving} className="min-w-0 space-y-6">
       <div className="rounded-2xl border border-violet-400/20 bg-violet-950/40 p-4 text-sm leading-relaxed text-gray-200">
-        Organisez gratuitement vos invités et répartissez-les entre vos cérémonies.{' '}
-        <strong>Aucun envoi ni lien d’invitation n’est créé ici.</strong> L’envoi nécessite une offre payante
-        distincte.
+        Gratuit pour organiser. <strong>Aucun envoi ni lien d’invitation n’est créé ici.</strong> L’envoi est
+        payant.
         {!user && (
           <p className="mt-2">
-            Vous pouvez commencer sans compte. Sans sauvegarde, cette liste sera perdue en quittant la page.
-            Connectez-vous pour la conserver.
+            Sans sauvegarde, la liste sera perdue en quittant cette page. Un compte gratuit permet de la
+            conserver.
           </p>
         )}
       </div>
@@ -328,13 +327,16 @@ export default function GuestPlanner() {
         </div>
         <div className="rounded-xl bg-gray-900 p-4">
           <strong className="text-2xl">{summary.invitations}</strong>
-          <p className="text-sm text-gray-300">invitations prévues / foyers</p>
+          <p className="text-sm text-gray-300">
+            {summary.invitations === 1 ? 'invitation prévue / foyer' : 'invitations prévues / foyers'}
+          </p>
         </div>
         {summary.ceremonies.map((item) => (
           <div className="col-span-2 rounded-xl border border-gray-700 p-3 text-sm" key={item.ceremony}>
             <strong>{ceremonyLabels[item.ceremony]}</strong> · {item.date || 'Date à préciser'}
             <p className="mt-1 text-gray-300">
-              {item.people} personnes · {item.invitations} invitations prévues
+              {item.people} {item.people === 1 ? 'personne' : 'personnes'} · {item.invitations}{' '}
+              {item.invitations === 1 ? 'invitation prévue' : 'invitations prévues'}
             </p>
           </div>
         ))}

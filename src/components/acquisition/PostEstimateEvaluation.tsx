@@ -84,7 +84,7 @@ export default function PostEstimateEvaluation({
             disabled={saving}
             onClick={onFreeList}
           >
-            Créer ma liste d’invités gratuitement
+            Organiser ma liste d’invités
           </button>
           <button
             className="min-h-12 w-full rounded-xl border border-gray-700 px-4 py-3 text-sm disabled:opacity-50"

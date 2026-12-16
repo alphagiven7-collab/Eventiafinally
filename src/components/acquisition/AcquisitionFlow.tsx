@@ -514,7 +514,7 @@ export default function AcquisitionFlow() {
               </div>
               <p className="mt-4 text-sm leading-relaxed text-gray-300">Cette estimation correspond au nombre d’invitations indiqué, pas à un paiement. L’équipe pourra préciser votre besoin avec vous sur WhatsApp.</p>
               <a href={`${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(`Bonjour, je souhaite être accompagné pour ma demande Eventia ${reference}${estimateText ? ` (estimation indicative : ${estimateText})` : ''}.`)}`} target="_blank" rel="noopener noreferrer" className="mt-5 flex min-h-14 w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-3 text-center font-bold text-white">Continuer sur WhatsApp</a>
-              <button type="button" className="mt-3 min-h-12 w-full rounded-xl border border-violet-500/40 px-4 text-sm text-violet-100" disabled={saving} onClick={() => void openFreeList()}>Créer plutôt ma liste gratuitement</button>
+              <button type="button" className="mt-3 min-h-12 w-full rounded-xl border border-violet-500/40 px-4 text-sm text-violet-100" disabled={saving} onClick={() => void openFreeList()}>Organiser ma liste d’invités</button>
               <button type="button" className="mt-2 min-h-11 w-full text-sm text-gray-300" onClick={() => { setError(''); setStage('recommendation'); }}>Retour</button>
               {error && <ErrorMessage>{error}</ErrorMessage>}
             </section>

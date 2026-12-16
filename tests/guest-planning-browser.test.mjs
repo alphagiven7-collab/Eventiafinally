@@ -146,7 +146,7 @@ test(
         f.submissions.at(-1).answers.weddingSchedule.find((x) => x.ceremony === 'religious').date,
         null,
       );
-      await click('Créer ma liste d’invités gratuitement');
+      await click('Organiser ma liste d’invités');
       await wait('Ajouter des invités');
       assert.equal(
         await page.$('input[type=date]'),
@@ -232,7 +232,7 @@ test('price appears only after explicit WhatsApp choice; no competing creation b
     await f.click('Retour');
     await f.wait('Préparons votre liste d’invités');
     assert.equal((await f.text()).includes('Estimation indicative'), false);
-    await f.click('Créer ma liste d’invités gratuitement');
+    await f.click('Organiser ma liste d’invités');
     await f.wait('Ajouter des invités');
     assert.equal(f.submissions.at(-1).answers.planningGoal, 'organize');
   } finally {

@@ -35,7 +35,7 @@ export default function PlanningGuidanceCard({
       {overview && (
         <Typography.Paragraph>
           {overview.invitations} invitations prévues · {overview.people} personnes uniques ·{' '}
-          {overview.unassigned} foyers à affecter · {overview.missingPhones} téléphones à compléter.
+          {overview.unassigned} fiches invités à affecter · {overview.missingPhones} téléphones à compléter.
         </Typography.Paragraph>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>

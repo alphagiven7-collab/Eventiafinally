@@ -13,6 +13,8 @@ require.extensions['.ts'] = (module, filename) =>
   );
 const {
   guestPlanSchema,
+  guestKind,
+  weddingDisplayNames,
   summarizeGuestPlan,
   assignCeremonies,
   updateSchedule,
@@ -235,6 +237,18 @@ test(
       const saved = await runAs(owner, () => save(base, 0, key));
       assert.equal(saved.rows[0].request_id, requestId);
       assert.equal(saved.rows[0].owner_id, owner);
+      const kinds = await db.query('SELECT public.valid_guest_plan($1::jsonb) AS valid', [
+        JSON.stringify({ ...base, guests: [{ ...base.guests[0], kind: 'family' }] }),
+      ]);
+      assert.equal(kinds.rows[0].valid, true);
+      assert.equal(
+        (
+          await db.query('SELECT public.valid_guest_plan($1::jsonb) AS valid', [
+            JSON.stringify({ ...base, guests: [{ ...base.guests[0], kind: 'invalid' }] }),
+          ])
+        ).rows[0].valid,
+        false,
+      );
       assert.equal((await runAs(other, () => db.query('SELECT * FROM public.guest_plans'))).rows.length, 0);
       assert.equal(
         (await runAs(other, () => db.query('SELECT * FROM public.acquisition_planning_overview'))).rows
@@ -319,4 +333,31 @@ test('list-to-estimate context reuses only counts and ceremony dates and expires
   assert.equal(JSON.stringify(context).includes('Famille exemple'), false);
   assert.equal(readPlanningEstimateContext(JSON.stringify(context), 2000).invitations, 2);
   assert.equal(readPlanningEstimateContext(JSON.stringify(context), 3601000), null);
+});
+
+test('guest kinds preserve family grouping without changing unique counts or legacy records', () => {
+  assert.equal(guestKind(base.guests[0]), 'family');
+  assert.equal(guestKind(base.guests[1]), 'couple');
+  const plan = guestPlanSchema.parse({ ...base, guests: base.guests.map((g) => ({ ...g, kind: 'family' })) });
+  assert.equal(guestKind(plan.guests[1]), 'family');
+  assert.equal(summarizeGuestPlan(plan).people, 6);
+  assert.equal(
+    guestPlanSchema.safeParse({ ...base, guests: [{ ...base.guests[0], kind: 'invalid' }] }).success,
+    false,
+  );
+});
+test('separate first names derive the display order server-side and stay out of browser recovery', () => {
+  assert.equal(weddingDisplayNames(' Aline ', ' Patrick '), 'Aline & Patrick');
+  assert.equal(weddingDisplayNames('Aline', 'Patrick', 'groom_first'), 'Patrick & Aline');
+  const answers = {
+    eventType: 'wedding',
+    brideFirstName: 'Aline',
+    groomFirstName: 'Patrick',
+    namesOrder: 'groom_first',
+    displayNames: 'stale',
+  };
+  assert.equal(activeAcquisitionAnswers(answers, 'full').displayNames, 'Patrick & Aline');
+  assert.equal(activeAcquisitionAnswers(answers, 'quick').brideFirstName, undefined);
+  assert.equal(answersForLocalDraft(answers).brideFirstName, undefined);
+  assert.equal(answersForLocalDraft(answers).groomFirstName, undefined);
 });

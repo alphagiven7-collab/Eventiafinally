@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { weddingScheduleSchema } from '../guest-planning/model';
+import { weddingDisplayNames, weddingScheduleSchema } from '../guest-planning/model';
 import { MAX_ACQUISITION_INVITATIONS } from './pricing';
 
 const boundedText = (max: number) => z.string().trim().max(max);
@@ -80,6 +80,9 @@ export const acquisitionAnswersSchema = z.object({
   guestNotes: boundedText(1000).optional(),
   notes: boundedText(2000).optional(),
   displayNames: boundedText(160).optional(),
+  brideFirstName: boundedText(70).optional(),
+  groomFirstName: boundedText(70).optional(),
+  namesOrder: z.enum(['bride_first', 'groom_first']).optional(),
   preferredContactDate: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .refine((value) => {
@@ -150,7 +153,7 @@ const STEP_ANSWER_KEYS: Record<string, readonly (keyof AcquisitionAnswers)[]> = 
   outOfTownGuests: ['outOfTownGuests'],
   biggestConcern: ['biggestConcern'],
   specific: ['age', 'eventTheme', 'organization', 'speakers'],
-  style: ['model', 'colors', 'displayNames', 'invitationText'],
+  style: ['model', 'colors', 'displayNames', 'brideFirstName', 'groomFirstName', 'namesOrder', 'invitationText'],
   eventDetails: ['program', 'dressCode', 'drinks', 'music'],
   guestDetails: ['rsvpDeadline', 'guestListPlan', 'guestNotes', 'notes'],
   photos: ['photoNotes'],
@@ -232,6 +235,9 @@ export function activeAcquisitionAnswers(
     });
   }
   if (mode === 'quick') return active;
+  if (active.brideFirstName !== undefined || active.groomFirstName !== undefined) {
+    active.displayNames = weddingDisplayNames(active.brideFirstName, active.groomFirstName, active.namesOrder);
+  }
   if (active.eventType !== 'wedding') delete active.ceremonies;
   if (active.eventType !== 'birthday') {
     delete active.age;

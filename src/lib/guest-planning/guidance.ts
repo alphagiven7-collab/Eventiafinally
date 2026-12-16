@@ -40,7 +40,7 @@ export function planningGuidance(brief: Record<string, unknown>, overview?: Plan
     start_list: [
       'Commencez votre liste gratuitement',
       'Votre envoi est prévu plus tard. Préparer vos invités maintenant vous permettra d’avancer sans commander.',
-      'Proposer l’espace gratuit et aider à ajouter les premiers foyers.',
+      'Proposer l’espace gratuit et aider à ajouter les premières fiches invités.',
     ],
     organize_list: [
       'Continuez à organiser vos invités',

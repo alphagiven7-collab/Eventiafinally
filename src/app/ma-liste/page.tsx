@@ -14,9 +14,7 @@ export default function GuestPlanningPage() {
           <Link href="/" className="text-lg font-extrabold">
             Eventia<span className="text-violet-400">.</span>
           </Link>
-          <Link href="/dashboard" className="text-sm text-violet-200">
-            Mon espace
-          </Link>
+          <span className="text-xs text-violet-200">Organisation gratuite</span>
         </div>
       </header>
       <main className="mx-auto max-w-2xl space-y-5 px-5 py-7">

@@ -32,6 +32,7 @@ export const planningGuestSchema = z
   .object({
     id: z.string().uuid(),
     name: z.string().trim().min(1).max(100),
+    kind: z.enum(['person', 'couple', 'family']).optional(),
     people: z.number().int().min(1).max(100),
     group: z.string().trim().max(60),
     phone: z
@@ -112,7 +113,7 @@ export function guestPlanCsv(plan: GuestPlan): string {
       .replaceAll('"', '""')}"`;
   const rows = [
     [
-      'Invité / foyer',
+      'Invité, couple ou famille',
       'Personnes',
       'Groupe',
       'Téléphone',
@@ -157,4 +158,24 @@ export function readPlanningEstimateContext(raw: string, now = Date.now()) {
   } catch {
     return null;
   }
+}
+
+export const guestKindLabels = {
+  person: 'Une personne',
+  couple: 'Un couple',
+  family: 'Une famille',
+} as const;
+export type GuestKind = keyof typeof guestKindLabels;
+export function guestKind(guest: PlanningGuest): GuestKind {
+  return guest.kind || (guest.people === 1 ? 'person' : guest.people === 2 ? 'couple' : 'family');
+}
+export function weddingDisplayNames(
+  bride = '',
+  groom = '',
+  order: 'bride_first' | 'groom_first' = 'bride_first',
+) {
+  return (order === 'groom_first' ? [groom, bride] : [bride, groom])
+    .map((name) => name.trim())
+    .filter(Boolean)
+    .join(' & ');
 }

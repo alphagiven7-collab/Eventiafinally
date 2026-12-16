@@ -22,8 +22,9 @@ BEGIN
   END LOOP;
   IF (SELECT count(DISTINCT x->>'id') FROM jsonb_array_elements(p->'guests') x) <> jsonb_array_length(p->'guests') THEN RETURN false; END IF;
   FOR g IN SELECT * FROM jsonb_array_elements(p->'guests') LOOP
-    IF jsonb_typeof(g) <> 'object' OR (g - ARRAY['id','name','people','group','phone','ceremonies']) <> '{}'::jsonb
+    IF jsonb_typeof(g) <> 'object' OR (g - ARRAY['id','name','kind','people','group','phone','ceremonies']) <> '{}'::jsonb
       OR jsonb_typeof(g->'id') IS DISTINCT FROM 'string' OR g->>'id' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      OR (g ? 'kind' AND (jsonb_typeof(g->'kind') IS DISTINCT FROM 'string' OR g->>'kind' NOT IN ('person','couple','family')))
       OR jsonb_typeof(g->'name') IS DISTINCT FROM 'string' OR char_length(btrim(g->>'name')) NOT BETWEEN 1 AND 100
       OR jsonb_typeof(g->'people') IS DISTINCT FROM 'number' OR g->>'people' !~ '^\d+$' OR (g->>'people')::integer NOT BETWEEN 1 AND 100
       OR jsonb_typeof(g->'group') IS DISTINCT FROM 'string' OR char_length(g->>'group') > 60

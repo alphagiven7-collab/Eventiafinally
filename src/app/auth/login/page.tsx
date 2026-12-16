@@ -44,7 +44,7 @@ function LoginForm() {
   };
 
   return (
-    <AuthFrame title="Connexion" text="Connectez-vous pour gérer vos invitations et les réponses de vos invités." art="login">
+    <AuthFrame title={nextPath === '/ma-liste' ? 'Retrouver ma liste d’invités' : 'Connexion'} text={nextPath === '/ma-liste' ? 'Connectez-vous pour retrouver votre espace invités gratuit.' : 'Connectez-vous pour gérer vos invitations et les réponses de vos invités.'} art="login">
         <div>
           {/* Google Sign-In */}
           <button

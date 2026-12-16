@@ -376,6 +376,9 @@ export default function AcquisitionFlow() {
     if (!await saveRequest(nextAnswers)) return;
     setAnswers(nextAnswers); setStage(nextStage); setResumeStage(nextStage);
   };
+  const submitProduction = async () => {
+    if (await saveRequest(answers)) completeEvaluation();
+  };
   const requestHelp = async () => {
     const next: AcquisitionAnswers = { ...answers, planningGoal: 'help' };
     if (await saveRequest(next)) { setAnswers(next); completeEvaluation(); }
@@ -396,7 +399,7 @@ export default function AcquisitionFlow() {
     if (currentQuestion.id === 'quantity') {
       return (
         <div className="grid gap-2 sm:grid-cols-2">
-          {answers.quantity && !answers.quantityBand && <div className="space-y-3 rounded-xl border border-violet-600 p-4 sm:col-span-2"><p className="text-sm text-violet-100">Votre liste prévoit {answers.quantity} invitation(s), une par foyer. Ce nombre n’est pas une commande.</p><button type="button" className="min-h-12 w-full rounded-xl bg-violet-600 px-4 text-sm font-bold disabled:opacity-50" disabled={saving} onClick={() => void chooseAnswer('quantity', answers.quantity!)}>Utiliser le nombre de ma liste</button><p className="text-xs text-gray-400">Ou choisir une tranche ci-dessous.</p></div>}
+          {answers.quantity && !answers.quantityBand && <div className="space-y-3 rounded-xl border border-violet-600 p-4 sm:col-span-2"><p className="text-sm text-violet-100">Votre liste prévoit {answers.quantity} invitation(s), une par personne, couple ou famille. Ce nombre n’est pas une commande.</p><button type="button" className="min-h-12 w-full rounded-xl bg-violet-600 px-4 text-sm font-bold disabled:opacity-50" disabled={saving} onClick={() => void chooseAnswer('quantity', answers.quantity!)}>Utiliser le nombre de ma liste</button><p className="text-xs text-gray-400">Ou choisir une tranche ci-dessous.</p></div>}
           {quantityBands.map((band) => (
             <Choice
               key={band.value}
@@ -438,7 +441,7 @@ export default function AcquisitionFlow() {
       className="relative flex flex-col overflow-hidden bg-gray-950 text-gray-100"
       style={{ height: `calc(${heightStyle} - 56px)` }}
     >
-      <main ref={mainRef} className="h-full overflow-y-auto overscroll-contain px-5 pb-36 pt-6 sm:px-8 sm:pt-10">
+      <main data-evaluation-main ref={mainRef} className="h-full overflow-y-auto overscroll-contain px-5 pb-36 pt-6 sm:px-8 sm:pt-10">
         <div className="mx-auto w-full max-w-xl">
           {stage === 'contact' && (
             <form id="acquisition-contact" onSubmit={(event) => { event.preventDefault(); void submitContact(); }} aria-describedby="contact-purpose">
@@ -514,9 +517,12 @@ export default function AcquisitionFlow() {
             </section>
           )}
 
-          <PostEstimateEvaluation stage={stage} answers={answers} onChange={setAnswers} saving={saving} error={error}
+          <PostEstimateEvaluation key={stage} stage={stage} answers={answers} onChange={setAnswers} saving={saving} error={error}
             onFreeList={() => void openFreeList()} onPrepare={() => void persistStage({ ...answers, planningGoal: 'create' }, 'production')}
-            onHelp={() => void requestHelp()} />
+            onHelp={() => void requestHelp()}
+            onScheduleComplete={(weddingSchedule) => void persistStage({ ...answers, weddingSchedule, eventType: 'wedding' }, 'recommendation')}
+            onSubmit={() => void submitProduction()}
+            onBack={() => { setError(''); setStage('recommendation'); }} />
 
           {stage === 'complete' && (
             <section className="pt-12 text-center">
@@ -530,7 +536,7 @@ export default function AcquisitionFlow() {
         </div>
       </main>
 
-      {stage !== 'complete' && stage !== 'recommendation' && !keyboardOpen && (
+      {stage !== 'complete' && stage !== 'recommendation' && stage !== 'ceremonies' && stage !== 'production' && !keyboardOpen && (
         <footer
           className="fixed inset-x-0 bottom-0 z-20 border-t border-violet-900/70 bg-gray-950/95 px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur"
         >
@@ -546,8 +552,6 @@ export default function AcquisitionFlow() {
                 <button type="button" onClick={() => void skipRemainingQuestions()} disabled={saving} className="min-h-12 rounded-xl bg-violet-700 px-3 text-sm font-bold text-white disabled:opacity-50">Passer le reste</button>
               </div>
             )}
-            {stage === 'ceremonies' && <div className="flex gap-2"><button className="min-h-12 rounded-xl border border-gray-700 px-3 text-sm" onClick={() => { setError(''); setStage('confirmation'); }}>Retour</button><button className="min-h-12 flex-1 rounded-xl bg-violet-600 px-4 text-sm font-bold disabled:opacity-50" disabled={saving} onClick={() => void persistStage({ ...answers, eventType: 'wedding' }, 'recommendation')}>{saving ? 'Enregistrement…' : 'Voir ma prochaine étape'}</button></div>}
-            {stage === 'production' && <div className="flex gap-2"><button className="min-h-12 rounded-xl border border-gray-700 px-3 text-sm" disabled={saving} onClick={() => { setError(''); setStage('recommendation'); }}>Retour</button><button className="min-h-12 flex-1 rounded-xl bg-violet-600 px-4 py-3 text-sm font-bold disabled:opacity-50" disabled={saving} onClick={async () => { if (await saveRequest(answers)) completeEvaluation(); }}>Transmettre à l’équipe</button></div>}
             {stage === 'confirmation' && (
               <button type="button" onClick={() => { setError(''); setStage('ceremonies'); setResumeStage('ceremonies'); }} disabled={saving} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-3 text-base font-extrabold text-white shadow-lg shadow-violet-950/60 transition hover:brightness-110 disabled:opacity-50">
                 Préciser mes cérémonies <ArrowRight className="h-5 w-5" />

@@ -127,6 +127,14 @@ test(
       await page.select('select', 'unassigned');
       assert.equal((await page.$$('article')).length, 1);
       assert.match(await text(), /Famille exemple/);
+      const pageBounds = await page.$eval('main', (main) => ({
+        height: main.parentElement.clientHeight,
+        scrollHeight: main.parentElement.scrollHeight,
+      }));
+      assert.ok(
+        pageBounds.height >= pageBounds.scrollHeight - 1,
+        'The dark page background must contain the full scrolling planner, not only the first viewport',
+      );
       await clickText('Enregistrer ma liste');
       await waitText('Conservez votre liste dans votre compte gratuit');
       assert.match(await text(), /Aucun envoi ni lien d’invitation/);

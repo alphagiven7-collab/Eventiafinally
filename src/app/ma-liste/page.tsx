@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 export default function GuestPlanningPage() {
   return (
-    <div className="min-h-screen bg-gray-950 text-gray-100">
+    <div className="min-h-screen shrink-0 bg-gray-950 text-gray-100">
       <header className="border-b border-gray-800 px-5 py-4">
         <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3">
           <Link href="/" className="text-lg font-extrabold">

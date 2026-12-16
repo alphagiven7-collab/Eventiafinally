@@ -23,7 +23,7 @@ export default function ScheduleFields({
   useEffect(() => {
     const root = rootRef.current;
     root?.closest('[data-evaluation-main]')?.scrollTo({ top: 0, behavior: 'instant' });
-    root?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+    root?.querySelector<HTMLElement>('h1, h2')?.focus({ preventScroll: true });
   }, [step]);
   const item = step >= 0 ? value[step] : undefined;
   const next = (schedule = value) => {
@@ -35,9 +35,12 @@ export default function ScheduleFields({
     <fieldset ref={rootRef} disabled={disabled} className="min-w-0 space-y-4">
       {!item ? (
         <>
-          <legend className="mb-3 text-sm text-gray-300">
-            Choisissez vos cérémonies. Plusieurs choix sont possibles.
-          </legend>
+          <h1 tabIndex={-1} className="text-2xl font-extrabold outline-none">
+            Quelles cérémonies préparez-vous ?
+          </h1>
+          <p className="text-sm text-gray-300">
+            Plusieurs choix possibles. Vous pouvez aussi passer cette étape.
+          </p>
           {ceremonyKinds.map((kind) => (
             <label
               key={kind}
@@ -73,11 +76,12 @@ export default function ScheduleFields({
           <p className="text-xs font-semibold uppercase tracking-wider text-violet-300">
             Date {step + 1} sur {value.length}
           </p>
-          <h2 tabIndex={-1} className="text-xl font-bold outline-none">
-            {ceremonyLabels[item.ceremony]}
+          <p className="text-sm font-semibold text-violet-200">{ceremonyLabels[item.ceremony]}</p>
+          <h2 tabIndex={-1} className="text-2xl font-bold outline-none">
+            Quelle date avez-vous prévue ?
           </h2>
           <label className="block text-sm text-gray-300">
-            Quelle date avez-vous prévue ?
+            <span className="sr-only">Date du {ceremonyLabels[item.ceremony].toLowerCase()}</span>
             <input
               type="date"
               value={item.date ?? ''}
@@ -102,7 +106,7 @@ export default function ScheduleFields({
           </div>
           <button
             type="button"
-            className="min-h-11 w-full text-sm text-violet-200 underline underline-offset-4"
+            className="min-h-12 w-full rounded-xl border border-violet-400/40 bg-violet-950/40 px-4 py-3 text-sm font-semibold text-violet-100 hover:bg-violet-900/50"
             onClick={() => {
               const schedule = value.map((entry) =>
                 entry.ceremony === item.ceremony ? { ...entry, date: null } : entry,
@@ -111,7 +115,7 @@ export default function ScheduleFields({
               next(schedule);
             }}
           >
-            Date pas encore fixée
+            Je n’ai pas encore fixé la date
           </button>
         </>
       )}

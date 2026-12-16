@@ -3,7 +3,6 @@
 import type { AcquisitionAnswers } from '@/lib/acquisition/schema';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import ScheduleFields from '@/components/guest-planning/ScheduleFields';
-import { planningGuidance } from '@/lib/guest-planning/guidance';
 import { ceremonyLabels, weddingDisplayNames, type WeddingSchedule } from '@/lib/guest-planning/model';
 
 export default function PostEstimateEvaluation({
@@ -13,7 +12,6 @@ export default function PostEstimateEvaluation({
   saving,
   error,
   onFreeList,
-  onPrepare,
   onHelp,
   onScheduleComplete,
   onSubmit,
@@ -25,7 +23,6 @@ export default function PostEstimateEvaluation({
   saving: boolean;
   error: string;
   onFreeList: () => void;
-  onPrepare: () => void;
   onHelp: () => void;
   onScheduleComplete: (schedule: WeddingSchedule) => void;
   onSubmit: () => void;
@@ -41,16 +38,12 @@ export default function PostEstimateEvaluation({
   }, [productionStep, stage]);
   const ceremonies = answers.weddingSchedule || [];
   const selectedCeremony = ceremonies[productionStep - 1];
-  const guidance = planningGuidance(answers as Record<string, unknown>);
   const detailsClass =
     'mt-2 min-h-12 w-full min-w-0 rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base text-white';
   return (
     <fieldset disabled={saving} className="min-w-0">
       {stage === 'ceremonies' && (
         <section className="space-y-5">
-          <h1 tabIndex={-1} className="text-2xl font-extrabold outline-none">
-            Quelles cérémonies préparez-vous ?
-          </h1>
           <ScheduleFields
             value={answers.weddingSchedule || []}
             disabled={saving}
@@ -66,25 +59,24 @@ export default function PostEstimateEvaluation({
               })
             }
           />
-          <p className="text-sm text-gray-300">
-            Vous pourrez modifier ces dates plus tard. Pas besoin de tout savoir pour commencer votre liste.
-          </p>
+
           {error && <ErrorMessage>{error}</ErrorMessage>}
         </section>
       )}
 
       {stage === 'recommendation' && (
         <section className="space-y-5">
-          <p className="text-xs uppercase tracking-wider text-violet-300">Votre prochaine étape</p>
-          <h1 tabIndex={-1} className="text-2xl font-extrabold outline-none">
-            {guidance.title}
-          </h1>
-          <p className="text-sm leading-relaxed text-gray-300">{guidance.explanation}</p>
-          <div className="rounded-2xl border border-violet-700 bg-violet-950/40 p-4">
-            <h2 className="font-bold">Votre liste d’abord</h2>
-            <p className="mt-2 text-sm text-gray-300">
-              Ajoutez les personnes, couples et familles, puis répartissez-les entre les cérémonies.
-              L’organisation est gratuite, sans envoi. Vous gardez la main sur la suite.
+          <div className="rounded-2xl border border-violet-400/40 bg-violet-950/40 p-5">
+            <h1 tabIndex={-1} className="text-2xl font-extrabold outline-none">
+              Préparons votre liste d’invités
+            </h1>
+            <p className="mt-3 text-base leading-relaxed text-violet-100">
+              Commencez par ajouter vos proches : une personne, un couple ou une famille. Vous pourrez ensuite
+              les classer par famille et, si besoin, par cérémonie ou par table.
+            </p>
+            <p className="mt-3 text-sm text-gray-300">
+              C’est gratuit pour organiser votre liste. Vous pouvez commencer sans compte ; un compte sera
+              nécessaire pour la sauvegarder. Aucun envoi d’invitation n’est effectué ici.
             </p>
           </div>
           <button
@@ -92,21 +84,14 @@ export default function PostEstimateEvaluation({
             disabled={saving}
             onClick={onFreeList}
           >
-            Organiser ma liste gratuitement
-          </button>
-          <button
-            className="min-h-12 w-full rounded-xl border border-violet-400/40 px-4 py-3 text-sm font-semibold disabled:opacity-50"
-            disabled={saving}
-            onClick={onPrepare}
-          >
-            Je préfère préparer mes invitations
+            Créer ma liste d’invités gratuitement
           </button>
           <button
             className="min-h-12 w-full rounded-xl border border-gray-700 px-4 py-3 text-sm disabled:opacity-50"
             disabled={saving}
             onClick={onHelp}
           >
-            Je souhaite être accompagné sur WhatsApp
+            Je préfère être accompagné sur WhatsApp
           </button>
           {error && <ErrorMessage>{error}</ErrorMessage>}
         </section>

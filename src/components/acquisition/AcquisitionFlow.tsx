@@ -107,7 +107,7 @@ export default function AcquisitionFlow() {
           // eslint-disable-next-line react-hooks/set-state-in-effect
           setAnswers(draft.answers);
           setReference(draft.reference);
-          setResumeStage(draft.stage);
+          setResumeStage(draft.stage === 'confirmation' ? 'ceremonies' : draft.stage);
           setQuestionIndex(draft.questionIndex);
         } else {
           keyRef.current = '';
@@ -284,8 +284,8 @@ export default function AcquisitionFlow() {
       trackPixelCustom(`Etape${currentQuestion.step}`);
     }
     if (!nextQuestion) {
-      setStage('confirmation');
-      setResumeStage('confirmation');
+      setStage('ceremonies');
+      setResumeStage('ceremonies');
     } else {
       setQuestionIndex(nextIndex);
     }
@@ -357,8 +357,8 @@ export default function AcquisitionFlow() {
     if (!await saveRequest(nextAnswers)) return;
     setAnswers(nextAnswers);
     trackPixelCustom(`Etape${currentQuestion.step}`, { skipped: true });
-    setStage('confirmation');
-    setResumeStage('confirmation');
+    setStage('ceremonies');
+    setResumeStage('ceremonies');
   };
 
   const completeEvaluation = () => {
@@ -381,7 +381,7 @@ export default function AcquisitionFlow() {
   };
   const requestHelp = async () => {
     const next: AcquisitionAnswers = { ...answers, planningGoal: 'help' };
-    if (await saveRequest(next)) { setAnswers(next); completeEvaluation(); }
+    if (await saveRequest(next)) { setAnswers(next); setStage('confirmation'); setResumeStage('recommendation'); }
   };
   const openFreeList = async () => {
     const next = { ...answers, planningGoal: 'organize' as const };
@@ -446,10 +446,10 @@ export default function AcquisitionFlow() {
           {stage === 'contact' && (
             <form id="acquisition-contact" onSubmit={(event) => { event.preventDefault(); void submitContact(); }} aria-describedby="contact-purpose">
               <div className="flex items-center justify-between gap-2 overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
-                <h1 className="text-sm font-bold leading-snug text-violet-100 sm:text-base">Commander vos invitations</h1>
+                <h1 className="text-sm font-bold leading-snug text-violet-100 sm:text-base">Préparer votre liste d’invités</h1>
                 <StoryArt name="welcome" alt="" className="h-16 w-20 shrink-0 object-contain" />
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-gray-300">Répondez à quelques questions pour commencer votre commande.</p>
+              <p className="mt-3 text-sm leading-relaxed text-gray-300">Répondez à trois questions pour préparer votre liste d’invités.</p>
               {reference && <p className="mt-3 text-sm text-violet-200">Votre demande a été retrouvée. Saisissez vos coordonnées pour la reprendre.</p>}
               <label className="mt-5 block text-sm font-semibold">
                 Votre nom complet
@@ -477,7 +477,7 @@ export default function AcquisitionFlow() {
                   className="mt-2 min-h-12 w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-base font-normal text-white outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-800"
                 />
               </label>
-              <p id="contact-purpose" className="mt-5 text-xs leading-relaxed text-gray-300">Votre demande ne vous engage pas. Aucun paiement n’est demandé ici. Notre équipe vous répondra sur WhatsApp après l’estimation.</p>
+              <p id="contact-purpose" className="mt-5 text-xs leading-relaxed text-gray-300">Votre demande ne vous engage pas. Aucun paiement n’est demandé ici. Vous pourrez ensuite créer votre liste gratuitement ou demander un accompagnement sur WhatsApp.</p>
               {error && <ErrorMessage>{error}</ErrorMessage>}
               <p className="mt-5 text-xs leading-relaxed text-gray-500">Le suivi publicitaire est facultatif. Vous pouvez l’accepter ou le refuser dans vos préférences.</p>
             </form>
@@ -502,7 +502,7 @@ export default function AcquisitionFlow() {
             <section>
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h1 tabIndex={-1} className="text-2xl font-extrabold outline-none sm:text-3xl">Votre estimation</h1>
+                  <h1 tabIndex={-1} className="text-2xl font-extrabold outline-none sm:text-3xl">Votre estimation pour les invitations</h1>
                   <p className="mt-2 text-sm text-gray-300">Demande enregistrée. Référence : {reference}.</p>
                 </div>
                 <StoryArt name="envelope" alt="" className="h-16 w-20 shrink-0 object-contain" />
@@ -512,13 +512,16 @@ export default function AcquisitionFlow() {
                 <p className="mt-2 text-2xl font-extrabold text-white sm:text-3xl">{estimateText ? `Jusqu’à ${estimateText}` : 'À préciser ensemble'}</p>
                 {answers.quantityBand === 'over_300' && <p className="mt-2 text-xs text-violet-200">Estimation calculée sur 350 invitations.</p>}
               </div>
-              <p className="mt-4 text-sm leading-relaxed text-gray-300">Une estimation n’est pas une commande. Précisons maintenant vos cérémonies pour vous proposer la prochaine étape adaptée, sans choisir de modèle.</p>
+              <p className="mt-4 text-sm leading-relaxed text-gray-300">Cette estimation correspond au nombre d’invitations indiqué, pas à un paiement. L’équipe pourra préciser votre besoin avec vous sur WhatsApp.</p>
+              <a href={`${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(`Bonjour, je souhaite être accompagné pour ma demande Eventia ${reference}${estimateText ? ` (estimation indicative : ${estimateText})` : ''}.`)}`} target="_blank" rel="noopener noreferrer" className="mt-5 flex min-h-14 w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-3 text-center font-bold text-white">Continuer sur WhatsApp</a>
+              <button type="button" className="mt-3 min-h-12 w-full rounded-xl border border-violet-500/40 px-4 text-sm text-violet-100" disabled={saving} onClick={() => void openFreeList()}>Créer plutôt ma liste gratuitement</button>
+              <button type="button" className="mt-2 min-h-11 w-full text-sm text-gray-300" onClick={() => { setError(''); setStage('recommendation'); }}>Retour</button>
               {error && <ErrorMessage>{error}</ErrorMessage>}
             </section>
           )}
 
           <PostEstimateEvaluation key={stage} stage={stage} answers={answers} onChange={setAnswers} saving={saving} error={error}
-            onFreeList={() => void openFreeList()} onPrepare={() => void persistStage({ ...answers, planningGoal: 'create' }, 'production')}
+            onFreeList={() => void openFreeList()}
             onHelp={() => void requestHelp()}
             onScheduleComplete={(weddingSchedule) => void persistStage({ ...answers, weddingSchedule, eventType: 'wedding' }, 'recommendation')}
             onSubmit={() => void submitProduction()}
@@ -536,7 +539,7 @@ export default function AcquisitionFlow() {
         </div>
       </main>
 
-      {stage !== 'complete' && stage !== 'recommendation' && stage !== 'ceremonies' && stage !== 'production' && !keyboardOpen && (
+      {stage !== 'complete' && stage !== 'recommendation' && stage !== 'ceremonies' && stage !== 'production' && stage !== 'confirmation' && !keyboardOpen && (
         <footer
           className="fixed inset-x-0 bottom-0 z-20 border-t border-violet-900/70 bg-gray-950/95 px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur"
         >
@@ -551,11 +554,6 @@ export default function AcquisitionFlow() {
                 <button type="button" onClick={() => void skipQuestion()} disabled={saving} className="min-h-12 rounded-xl border border-gray-700 px-3 text-sm font-semibold text-gray-200 disabled:opacity-50">Passer</button>
                 <button type="button" onClick={() => void skipRemainingQuestions()} disabled={saving} className="min-h-12 rounded-xl bg-violet-700 px-3 text-sm font-bold text-white disabled:opacity-50">Passer le reste</button>
               </div>
-            )}
-            {stage === 'confirmation' && (
-              <button type="button" onClick={() => { setError(''); setStage('ceremonies'); setResumeStage('ceremonies'); }} disabled={saving} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-3 text-base font-extrabold text-white shadow-lg shadow-violet-950/60 transition hover:brightness-110 disabled:opacity-50">
-                Préciser mes cérémonies <ArrowRight className="h-5 w-5" />
-              </button>
             )}
           </div>
         </footer>

@@ -35,6 +35,7 @@ function loadTs(path, mocks = {}, cache = new Map()) {
 function fixture({
   user = { id: '10000000-0000-4000-8000-000000000001' },
   rpcError = null,
+  readError = null,
   available = true,
 } = {}) {
   const calls = [];
@@ -52,7 +53,7 @@ function fixture({
           return query;
         },
         async maybeSingle() {
-          return { data: null, error: null };
+          return { data: null, error: readError };
         },
       };
       return query;
@@ -133,4 +134,25 @@ test('planning save distinguishes conflicts, expired claims and database failure
     const f = fixture({ rpcError: { code } });
     assert.equal((await f.route.PUT(f.request({ document: f.document, expectedVersion: 1 }))).status, status);
   }
+});
+
+test('missing schema is distinguished from network/permission failures, never returned as an empty plan', async () => {
+  for (const code of ['42P01', 'PGRST205']) {
+    const f = fixture({ readError: { code } });
+    const r = await f.route.GET();
+    assert.equal(r.status, 503);
+    const body = await r.json();
+    assert.equal(body.code, 'planning_setup_required');
+    assert.equal(body.plan, undefined);
+  }
+  for (const code of ['42501', 'XX000']) {
+    const f = fixture({ readError: { code } });
+    const r = await f.route.GET();
+    assert.equal(r.status, 503);
+    assert.equal((await r.json()).code, 'planning_load_failed');
+  }
+  const f = fixture({ rpcError: { code: 'PGRST202' } });
+  const r = await f.route.PUT(f.request({ document: f.document, expectedVersion: 0 }));
+  assert.equal(r.status, 503);
+  assert.equal((await r.json()).code, 'planning_setup_required');
 });

@@ -114,9 +114,9 @@ async function fixture(width = 390) {
     await click(timing);
     await click('50 à 100');
     await click('Je l’ai commencée');
-    await wait('Votre estimation');
+    await wait('Quelles cérémonies préparez-vous ?');
+    assert.equal((await text()).includes('Estimation indicative'), false);
     assert.equal(await page.$('input[type=date]'), null);
-    await click('Préciser mes cérémonies');
     await label('Mariage civil', true);
     await label('Mariage religieux', true);
     assert.equal(await page.$('input[type=date]'), null, 'dates appear only after the choice');
@@ -124,8 +124,8 @@ async function fixture(width = 390) {
     await setDate('2027-04-12');
     await click('Continuer');
     assert.equal((await page.$$('input[type=date]')).length, 1, 'one date at a time');
-    await click('Date pas encore fixée');
-    await wait('Votre prochaine étape');
+    await click('Je n’ai pas encore fixé la date');
+    await wait('Préparons votre liste d’invités');
   };
   return { page, browser, submissions, base, wait, click, label, setDate, text, estimate };
 }
@@ -146,7 +146,7 @@ test(
         f.submissions.at(-1).answers.weddingSchedule.find((x) => x.ceremony === 'religious').date,
         null,
       );
-      await click('Organiser ma liste gratuitement');
+      await click('Créer ma liste d’invités gratuitement');
       await wait('Ajouter des invités');
       assert.equal(
         await page.$('input[type=date]'),
@@ -215,44 +215,30 @@ test(
   },
 );
 
-test(
-  'local creation separates two first names and presents only one selected ceremony at a time',
-  options,
-  async () => {
-    const f = await fixture(320);
-    try {
-      await f.estimate('Dans la semaine');
-      await f.click('Je préfère préparer mes invitations');
-      await f.label('Prénom de la mariée', 'Aline');
-      await f.label('Prénom du marié', 'Patrick');
-      await f.wait('Aline & Patrick');
-      assert.equal(await f.page.$('input[type=time]'), null);
-      await f.click('Inverser l’ordre');
-      await f.wait('Patrick & Aline');
-      await f.click('Continuer');
-      await f.label('Nom du lieu (facultatif)', 'Mairie exemple');
-      await f.label('Adresse (facultatif)', 'Adresse civile');
-      assert.equal((await f.page.$$('input[type=time]')).length, 1);
-      await f.click('Continuer');
-      await f.label('Nom du lieu (facultatif)', 'Église exemple');
-      await f.click('Retour');
-      assert.equal(await f.page.$eval('input[maxlength="120"]', (e) => e.value), 'Mairie exemple');
-      await f.click('Continuer');
-      await f.click('Continuer');
-      await f.click('Transmettre à l’équipe');
-      await f.wait('Merci, votre demande est enregistrée.');
-      const last = f.submissions.at(-1);
-      assert.equal(last.mode, 'full');
-      assert.equal(last.answers.brideFirstName, 'Aline');
-      assert.equal(last.answers.groomFirstName, 'Patrick');
-      assert.equal(last.answers.displayNames, 'Patrick & Aline');
-      assert.equal(last.answers.venues.length, 2);
-      assert.equal(last.answers.model, undefined);
-    } finally {
-      await f.browser.close();
-    }
-  },
-);
+test('price appears only after explicit WhatsApp choice; no competing creation button', options, async () => {
+  const f = await fixture(320);
+  try {
+    await f.estimate('Dans la semaine');
+    const before = await f.text();
+    assert.equal(before.includes('Estimation indicative'), false);
+    assert.equal(before.includes('Je préfère préparer mes invitations'), false);
+    assert.equal(before.includes('Votre liste d’abord'), false);
+    await f.click('Je préfère être accompagné sur WhatsApp');
+    await f.wait('Votre estimation pour les invitations');
+    assert.equal(f.submissions.at(-1).answers.planningGoal, 'help');
+    const link = await f.page.$eval('a[target="_blank"]', (a) => a.href);
+    assert.match(decodeURIComponent(link), /estimation indicative/);
+    assert.match(await f.text(), /Jusqu’à/);
+    await f.click('Retour');
+    await f.wait('Préparons votre liste d’invités');
+    assert.equal((await f.text()).includes('Estimation indicative'), false);
+    await f.click('Créer ma liste d’invités gratuitement');
+    await f.wait('Ajouter des invités');
+    assert.equal(f.submissions.at(-1).answers.planningGoal, 'organize');
+  } finally {
+    await f.browser.close();
+  }
+});
 
 test(
   'local tables are optional per ceremony, retain disabled seating and move guests without deletion',
@@ -322,3 +308,23 @@ test(
     }
   },
 );
+
+test('skipping the questionnaire does not expose an automatic price', options, async () => {
+  const f = await fixture();
+  try {
+    await f.page.goto(`${f.base.origin}/demande`, { waitUntil: 'networkidle0' });
+    await f.page.type('input[autocomplete=name]', 'Test');
+    await f.page.type('input[type=tel]', '0845370370');
+    await f.click('Envoyer ma demande');
+    await f.click('Passer le reste');
+    await f.wait('Quelles cérémonies préparez-vous ?');
+    assert.equal((await f.text()).includes('Estimation indicative'), false);
+    await f.click('Je préciserai mes cérémonies plus tard');
+    await f.wait('Préparons votre liste d’invités');
+    await f.click('Je préfère être accompagné sur WhatsApp');
+    await f.wait('Votre estimation pour les invitations');
+    assert.match(await f.text(), /À préciser ensemble/);
+  } finally {
+    await f.browser.close();
+  }
+});

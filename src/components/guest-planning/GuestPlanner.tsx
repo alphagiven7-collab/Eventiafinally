@@ -58,6 +58,9 @@ export default function GuestPlanner() {
   const [bulk, setBulk] = useState<CeremonyKind[]>([]);
   const [pendingDraft, setPendingDraft] = useState<GuestPlan | null>(null);
   const [loading, setLoading] = useState(true);
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [temporary, setTemporary] = useState(false);
+  const recoveryRef = useRef<GuestPlan>(emptyGuestPlan);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -87,6 +90,8 @@ export default function GuestPlanner() {
     const load = async () => {
       setLoading(true);
       setLoadFailed(false);
+      setSetupRequired(false);
+      setTemporary(false);
       setError('');
       // Do not carry a signed-in owner's list into another account in the same tab.
       setPlan(emptyGuestPlan);
@@ -114,15 +119,32 @@ export default function GuestPlanner() {
       } catch {
         /* Browser storage is optional. */
       }
+      recoveryRef.current = draft || { schedule: handoffSchedule, guests: [] };
       try {
         if (userId) {
           const response = await fetch('/api/guest-planning', { cache: 'no-store' });
-          const result = (await response.json()) as { plan?: SavedGuestPlan | null; error?: string };
-          if (!response.ok) throw new Error(result.error || 'Chargement impossible.');
+          const result = (await response
+            .json()
+            .catch(() => ({
+              error:
+                'Le service de listes n’a pas répondu correctement. Réessayez pour retrouver votre liste.',
+            }))) as {
+            plan?: SavedGuestPlan | null;
+            error?: string;
+            code?: string;
+          };
+          if (!response.ok) {
+            if (active) setSetupRequired(result.code === 'planning_setup_required');
+            throw new Error(result.error || 'Chargement impossible.');
+          }
           if (!active) return;
           if (result.plan) {
-            const checked = guestPlanSchema.parse(result.plan.document);
-            setPlan(checked);
+            const checked = guestPlanSchema.safeParse(result.plan.document);
+            if (!checked.success)
+              throw new Error(
+                'Le format de votre liste enregistrée n’a pas pu être lu. Aucune modification n’a été effectuée. Contactez l’équipe pour la retrouver.',
+              );
+            setPlan(checked.data);
             setVersion(result.plan.version);
             setLinkedRequest(result.plan.request_id);
             if (result.plan.request_id) setRequestKey(undefined);
@@ -137,7 +159,13 @@ export default function GuestPlanner() {
         }
       } catch (reason) {
         if (active) {
-          setError(reason instanceof Error ? reason.message : 'Chargement impossible.');
+          setError(
+            reason instanceof TypeError
+              ? 'Connexion interrompue. Réessayez pour retrouver votre liste enregistrée.'
+              : reason instanceof Error
+                ? reason.message
+                : 'Chargement impossible.',
+          );
           setLoadFailed(true);
         }
       } finally {
@@ -176,6 +204,12 @@ export default function GuestPlanner() {
   };
   const save = async () => {
     if (busy.current || loading || loadFailed) return;
+    if (temporary) {
+      setError(
+        'Cette liste temporaire ne peut pas être sauvegardée en ligne. Exportez-la avant de quitter la page.',
+      );
+      return;
+    }
     if (!user) {
       setAuthPrompt(true);
       return;
@@ -194,7 +228,8 @@ export default function GuestPlanner() {
           ...(!linkedRequest && requestKey ? { requestKey } : {}),
         }),
       });
-      const result = (await response.json()) as { plan?: SavedGuestPlan; error?: string };
+      const result = (await response.json()) as { plan?: SavedGuestPlan; error?: string; code?: string };
+      if (!response.ok && result.code === 'planning_setup_required') setSetupRequired(true);
       if (response.status === 403) setClaimUnavailable(true);
       if (!response.ok || !result.plan) throw new Error(result.error || 'Sauvegarde non confirmée.');
       setVersion(result.plan.version);
@@ -262,18 +297,44 @@ export default function GuestPlanner() {
   if (loadFailed)
     return (
       <div role="alert" className="space-y-4 py-8">
-        <p>{error}</p>
+        <h2 className="font-bold">
+          {setupRequired
+            ? 'Sauvegarde en ligne non activée'
+            : 'Votre liste enregistrée n’a pas pu être ouverte'}
+        </h2>
+        <p className="text-sm text-gray-300">{error}</p>
         <button className={buttonClass} onClick={() => window.location.reload()}>
-          Réessayer le chargement
+          Réessayer d’ouvrir ma liste
         </button>
         <p className="text-sm text-gray-300">
-          Aucune liste existante ne sera remplacée tant que le chargement n’a pas réussi.
+          Pour éviter d’effacer une liste existante, aucune sauvegarde ne sera effectuée depuis cet écran.
+        </p>
+        <button
+          className={buttonClass}
+          onClick={() => {
+            setPlan(recoveryRef.current);
+            setTemporary(true);
+            setLoadFailed(false);
+            setError('');
+          }}
+        >
+          Créer une liste temporaire sans sauvegarde
+        </button>
+        <p className="text-xs text-gray-400">
+          Mode temporaire : aucune liste de votre compte ne sera remplacée. Exportez votre travail avant de
+          quitter la page.
         </p>
       </div>
     );
 
   return (
     <fieldset disabled={saving} className="min-w-0 space-y-4">
+      {temporary && (
+        <p role="status" className="rounded-xl border border-amber-400/30 p-3 text-sm text-amber-100">
+          Liste temporaire : sauvegarde en ligne désactivée. Exportez-la avant de quitter cette page ; les
+          listes de votre compte ne seront pas modifiées.
+        </p>
+      )}
       {!guest && (
         <>
           <div
@@ -281,22 +342,25 @@ export default function GuestPlanner() {
             className="flex flex-wrap items-center justify-between gap-2 text-sm"
           >
             <span className="text-xs text-gray-400">
-              {user
-                ? dirty
-                  ? 'Modifications non enregistrées'
-                  : version
-                    ? 'Liste enregistrée'
-                    : 'Connecté'
-                : 'Sans compte : liste non sauvegardée'}
+              {temporary
+                ? 'Non enregistrée'
+                : user
+                  ? dirty
+                    ? 'Modifications non enregistrées'
+                    : version
+                      ? 'Liste enregistrée'
+                      : 'Connecté'
+                  : 'Sans compte : liste non sauvegardée'}
             </span>
             <div className="flex gap-3">
               <button
                 className="min-h-11 text-violet-200 underline"
+                disabled={temporary}
                 onClick={() => (user ? void save() : setAuthPrompt(!authPrompt))}
               >
-                {saving ? 'Enregistrement…' : 'Sauvegarder'}
+                {temporary ? 'Sauvegarde indisponible' : saving ? 'Enregistrement…' : 'Sauvegarder'}
               </button>
-              {!user && (
+              {!user && !temporary && (
                 <button
                   className="min-h-11 text-violet-200 underline"
                   onClick={() => setAuthPrompt(!authPrompt)}
@@ -364,6 +428,11 @@ export default function GuestPlanner() {
                 Garder ma liste enregistrée
               </button>
             </section>
+          )}
+          {temporary && (
+            <button className={buttonClass} onClick={exportCsv}>
+              Exporter la liste temporaire
+            </button>
           )}
           {message && (
             <p role="status" className="text-sm text-violet-200">

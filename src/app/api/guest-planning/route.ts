@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseReady } from '@/config/supabase';
 import { acquisitionMutationOriginResponse } from '@/lib/acquisition/server';
+import { planningSetupMissing, planningSetupMessage } from '@/lib/guest-planning/availability';
 import { guestPlanSchema } from '@/lib/guest-planning/model';
 
 const payload = z
@@ -16,7 +17,10 @@ const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function GET() {
   if (!isSupabaseReady())
-    return NextResponse.json({ error: 'La sauvegarde est momentanément indisponible.' }, { status: 503 });
+    return NextResponse.json(
+      { error: planningSetupMessage, code: 'planning_setup_required' },
+      { status: 503 },
+    );
   const { supabase, user } = await createClient();
   if (!user)
     return NextResponse.json({ error: 'Connectez-vous pour retrouver votre liste.' }, { status: 401 });
@@ -27,7 +31,12 @@ export async function GET() {
     .maybeSingle();
   if (error)
     return NextResponse.json(
-      { error: 'Impossible de charger la liste. Réessayez avant de la modifier.' },
+      {
+        error: planningSetupMissing(error)
+          ? planningSetupMessage
+          : 'Nous n’avons pas pu ouvrir votre liste enregistrée. Réessayez pour la retrouver.',
+        code: planningSetupMissing(error) ? 'planning_setup_required' : 'planning_load_failed',
+      },
       { status: 503 },
     );
   return NextResponse.json({ plan: data }, { headers });
@@ -37,7 +46,10 @@ export async function PUT(request: Request) {
   const origin = acquisitionMutationOriginResponse(request);
   if (origin) return origin;
   if (!isSupabaseReady())
-    return NextResponse.json({ error: 'La sauvegarde est momentanément indisponible.' }, { status: 503 });
+    return NextResponse.json(
+      { error: planningSetupMessage, code: 'planning_setup_required' },
+      { status: 503 },
+    );
   const { supabase, user } = await createClient();
   if (!user)
     return NextResponse.json({ error: 'Connectez-vous pour enregistrer votre liste.' }, { status: 401 });
@@ -61,6 +73,11 @@ export async function PUT(request: Request) {
     p_expected_version: parsed.data.expectedVersion,
     p_request_key: parsed.data.requestKey ?? null,
   });
+  if (planningSetupMissing(error))
+    return NextResponse.json(
+      { error: planningSetupMessage, code: 'planning_setup_required' },
+      { status: 503 },
+    );
   if (error?.code === '40001')
     return NextResponse.json(
       { error: 'La liste a changé dans une autre fenêtre. Exportez vos modifications avant de recharger.' },

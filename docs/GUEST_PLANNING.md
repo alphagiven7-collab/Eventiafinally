@@ -98,3 +98,15 @@ Le test navigateur isolé `guest-planning-recovery.test.mjs` simule un compte co
 ## Création directe des tables
 
 La case d’activation est supprimée. « Créer une table » est accessible directement ; seule la validation de la première table active le placement. Ouvrir puis annuler le formulaire ne modifie rien. « Désactiver le placement » reste dans les options secondaires et conserve tables et affectations ; « Réactiver le placement » les restitue sans imposer une nouvelle table. Ajouter une table à une répartition désactivée la réactive. Cette modification ne nécessite aucune migration supplémentaire au-delà de 029 et 030.
+
+## Révision commerciale et visuelle
+
+La conclusion de l’évaluation dépend de l’avancement déclaré de la liste (prête, partielle, non commencée, inconnu), en ignorant les réponses passées. **Voir mon estimation et commander** est l’action principale pour tous les profils ; organiser/compléter la liste reste une alternative. Une liste complète ou un compte ne sont pas requis pour demander la commande. Le délai d’envoi adapte le contexte, sans fausse urgence, commande acceptée ou paiement déduit d’un clic. Le prix apparaît après ce choix explicite ; le message WhatsApp client contient référence, quantité/base, estimation indicative, cérémonies/dates et état déclaré de la liste, jamais les noms/numéros des invités.
+
+Un lien compact « Commander mes invitations » reste disponible dans le gestionnaire. Si la liste est modifiée, son ouverture demande l’accord pour conserver un brouillon dans cet onglet pendant une heure ; un échec de stockage bloque le départ et demande un export. L’utilisateur peut annuler et continuer sa liste. Aucun transfert automatique vers le système d’envoi.
+
+Administration : la collection affiche client, quantité, estimation, état commercial, délai d’envoi, prochaine action courte et accès au dossier. Les filtres sont secondaires, les longs conseils et suppressions ne sont plus répétés par ligne. Le dossier montre estimation et contact avant trois sections Projet / Invités et tables / Suivi ; historique, conditions, détails techniques et import sont secondaires. Les préparations présentent aussi trois sections, leur estimation enregistrée ou une simulation clairement identifiée. La simulation ne devient pas un devis enregistré.
+
+Le composant de contact produit des **brouillons** depuis les montants réellement enregistrés (pas le tarif actuel), la quantité/base de tranche, les cérémonies et le délai. Contact ou relance modifiables ; mention d’une proposition envoyée seulement après confirmation explicite de l’opérateur. Sans montant/quantité, demander la donnée manquante, jamais inventer un prix. Rien n’est envoyé automatiquement et l’ouverture WhatsApp ne change aucun statut. Une estimation ne vaut pas devis accepté ni paiement.
+
+Repères visuels : illustration StoryArt invités limitée à l’état vide ; petites icônes personne/couple/famille, groupes colorés avec nom lisible, étiquettes de cérémonies et icône de table. Pas d’animation ni de grandes images répétées ; les noms et les actions restent prioritaires. Aucune migration supplémentaire requise pour ces changements.

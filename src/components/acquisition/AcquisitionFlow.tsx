@@ -7,6 +7,7 @@ import {
   Check,
   LoaderCircle,
 } from 'lucide-react';
+import { customerOrderMessage } from '@/lib/acquisition/sales';
 import PostEstimateEvaluation from '@/components/acquisition/PostEstimateEvaluation';
 import { planningHandoff, readPlanningEstimateContext } from '@/lib/guest-planning/model';
 import { TEAM_WHATSAPP_URL } from '@/constants/contact';
@@ -446,10 +447,10 @@ export default function AcquisitionFlow() {
           {stage === 'contact' && (
             <form id="acquisition-contact" onSubmit={(event) => { event.preventDefault(); void submitContact(); }} aria-describedby="contact-purpose">
               <div className="flex items-center justify-between gap-2 overflow-hidden rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-950/70 to-gray-900 px-4">
-                <h1 className="text-sm font-bold leading-snug text-violet-100 sm:text-base">Préparer votre liste d’invités</h1>
+                <h1 className="text-sm font-bold leading-snug text-violet-100 sm:text-base">Votre projet d’invitations</h1>
                 <StoryArt name="welcome" alt="" className="h-16 w-20 shrink-0 object-contain" />
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-gray-300">Répondez à trois questions pour préparer votre liste d’invités.</p>
+              <p className="mt-3 text-sm leading-relaxed text-gray-300">Trois questions pour préciser votre commande. Vous pouvez aussi organiser votre liste avant de commander.</p>
               {reference && <p className="mt-3 text-sm text-violet-200">Votre demande a été retrouvée. Saisissez vos coordonnées pour la reprendre.</p>}
               <label className="mt-5 block text-sm font-semibold">
                 Votre nom complet
@@ -513,7 +514,7 @@ export default function AcquisitionFlow() {
                 {answers.quantityBand === 'over_300' && <p className="mt-2 text-xs text-violet-200">Estimation calculée sur 350 invitations.</p>}
               </div>
               <p className="mt-4 text-sm leading-relaxed text-gray-300">Cette estimation correspond au nombre d’invitations indiqué, pas à un paiement. L’équipe pourra préciser votre besoin avec vous sur WhatsApp.</p>
-              <a href={`${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(`Bonjour, je souhaite être accompagné pour ma demande Eventia ${reference}${estimateText ? ` (estimation indicative : ${estimateText})` : ''}.`)}`} target="_blank" rel="noopener noreferrer" className="mt-5 flex min-h-14 w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-3 text-center font-bold text-white">Continuer sur WhatsApp</a>
+              <a href={`${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(customerOrderMessage(reference, answers))}`} target="_blank" rel="noopener noreferrer" className="mt-5 flex min-h-14 w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-3 text-center font-bold text-white">Continuer ma commande sur WhatsApp</a>
               <button type="button" className="mt-3 min-h-12 w-full rounded-xl border border-violet-500/40 px-4 text-sm text-violet-100" disabled={saving} onClick={() => void openFreeList()}>Organiser ma liste d’invités</button>
               <button type="button" className="mt-2 min-h-11 w-full text-sm text-gray-300" onClick={() => { setError(''); setStage('recommendation'); }}>Retour</button>
               {error && <ErrorMessage>{error}</ErrorMessage>}

@@ -81,7 +81,7 @@ export async function GET(_request: Request, { params }: Context) {
       ? supabase
           .from('service_requests')
           .select(
-            'id,brief,commercial_status,payment_status,lead:acquisition_leads!service_requests_lead_id_fkey(full_name,phone,phone_e164)',
+            'id,brief,quantity_min,quantity_max,estimate_min_cents,estimate_max_cents,provisional,commercial_status,payment_status,lead:acquisition_leads!service_requests_lead_id_fkey(full_name,phone,phone_e164)',
           )
           .eq('id', plan.data.request_id)
           .maybeSingle()

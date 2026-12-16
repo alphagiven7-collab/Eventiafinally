@@ -2,12 +2,17 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { guidanceLabels, overviewFromRow, planningGuidance, type GuidanceCategory, type PlanningRow } from '@/lib/guest-planning/guidance';
+import { guidanceLabels, type GuidanceCategory, type PlanningRow } from '@/lib/guest-planning/guidance';
 import { ceremonyKinds, ceremonyLabels, type CeremonyKind } from '@/lib/guest-planning/model';
 import { Button, Card, Input, Select, Skeleton, Space, Table, Tag, Typography } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
-import { acquisitionAmountLabel, acquisitionReference, formatAcquisitionBriefValue } from '@/lib/acquisition/admin-presentation';
-import { DeleteAcquisitionRequestButton } from '@/components/admin/DeleteAcquisitionRequestButton';
+import {
+  acquisitionReference,
+  acquisitionAmountLabel,
+  acquisitionQuantityLabel,
+  formatAcquisitionBriefValue,
+} from '@/lib/acquisition/admin-presentation';
+import { customerNextAction } from '@/lib/acquisition/admin-summary';
 
 type Lead = { full_name: string; phone: string; phone_e164: string };
 type AcquisitionRequest = PlanningRow & {
@@ -37,11 +42,6 @@ const commercialLabels: Record<string, string> = {
 
 function leadOf(value: AcquisitionRequest['lead']): Lead | null {
   return Array.isArray(value) ? value[0] || null : value;
-}
-
-function dateLabel(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export default function AcquisitionRequestsPage() {
@@ -74,7 +74,11 @@ export default function AcquisitionRequestsPage() {
     params.set('pageSize', '20');
     void fetch(`/api/acquisition/requests?${params.toString()}`, { cache: 'no-store' })
       .then(async (response) => {
-        const result = await response.json() as { requests?: AcquisitionRequest[]; total?: number; error?: string };
+        const result = (await response.json()) as {
+          requests?: AcquisitionRequest[];
+          total?: number;
+          error?: string;
+        };
         if (!response.ok) throw new Error(result.error || 'Impossible de charger les demandes.');
         if (active) {
           const count = result.total || 0;
@@ -88,12 +92,15 @@ export default function AcquisitionRequestsPage() {
         }
       })
       .catch((reason: unknown) => {
-        if (active) setError(reason instanceof Error ? reason.message : 'Impossible de charger les demandes.');
+        if (active)
+          setError(reason instanceof Error ? reason.message : 'Impossible de charger les demandes.');
       })
       .finally(() => {
         if (active) setLoading(false);
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [status, guidance, ceremony, overdue, unknownDates, soon, sort, page, reloadVersion]);
 
   const refresh = () => {
@@ -114,17 +121,30 @@ export default function AcquisitionRequestsPage() {
         lead?.phone,
         request.brief.eventType,
         request.brief.city,
-      ].filter((value) => typeof value === 'string').join(' ').toLocaleLowerCase('fr');
+      ]
+        .filter((value) => typeof value === 'string')
+        .join(' ')
+        .toLocaleLowerCase('fr');
       return text.includes(query);
     });
   }, [requests, search]);
 
   return (
     <div style={{ maxWidth: 1120, display: 'grid', gap: 20 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 16,
+        }}
+      >
         <div>
-          <Typography.Title level={3} style={{ margin: 0 }}>Demandes clients</Typography.Title>
-          <Typography.Text type="secondary">Projets transmis à l’équipe Eventia · estimation distincte des paiements reçus.</Typography.Text>
+          <Typography.Title level={3} style={{ margin: 0 }}>
+            Demandes clients
+          </Typography.Title>
+          <Typography.Text type="secondary">Commandes et demandes à traiter</Typography.Text>
         </div>
         <Tag color="purple" style={{ margin: 0, padding: '6px 10px', borderRadius: 10 }}>
           {total} demande{total > 1 ? 's' : ''}
@@ -142,32 +162,121 @@ export default function AcquisitionRequestsPage() {
             aria-label="Rechercher un nom, téléphone, événement, ville ou référence dans cette page"
             style={{ maxWidth: 360, borderRadius: 10 }}
           />
-          <Select
-            allowClear
-            value={status}
-            onChange={(value) => {
-              setError('');
-              setLoading(true);
-              setPage(1);
-              setStatus(value);
-            }}
-            placeholder="Tous les statuts"
-            style={{ minWidth: 190 }}
-            options={Object.entries(commercialLabels).map(([value, label]) => ({ value, label }))}
-          />
-          <Select allowClear aria-label="Filtrer par accompagnement" value={guidance} placeholder="Tous les accompagnements" style={{ minWidth: 230 }} options={Object.entries(guidanceLabels).map(([value, label]) => ({ value, label }))} onChange={(value) => { setGuidance(value); setPage(1); setLoading(true); setError(''); }} />
-          <details style={{ flexBasis: '100%' }}><summary style={{ cursor: 'pointer', padding: '8px 0' }}>Dates, cérémonies et relances</summary><div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, paddingTop: 8 }}>
-          <Select allowClear aria-label="Filtrer par cérémonie" value={ceremony} placeholder="Toutes les cérémonies" style={{ minWidth: 200 }} options={ceremonyKinds.map((value) => ({ value, label: ceremonyLabels[value] }))} onChange={(value) => { setCeremony(value); setPage(1); setLoading(true); setError(''); }} />
-          <Select aria-label="Ordre des demandes" value={sort} style={{ minWidth: 210 }} options={[{ value: 'recent', label: 'Demandes récentes' }, { value: 'ceremony', label: 'Prochaine cérémonie' }]} onChange={(value) => { setSort(value); setPage(1); setLoading(true); setError(''); }} />
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={overdue} onChange={(event) => { setOverdue(event.target.checked); setPage(1); setLoading(true); setError(''); }} />Relances dues</label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={unknownDates} onChange={(event) => { setUnknownDates(event.target.checked); setPage(1); setLoading(true); setError(''); }} />Dates à préciser</label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={soon} onChange={(event) => { setSoon(event.target.checked); setPage(1); setLoading(true); setError(''); }} />Envoi souhaité sous 4 semaines</label>
-          </div></details>
+          <details>
+            <summary className="cursor-pointer py-2 text-sm text-gray-500">Filtres et tri</summary>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <Select
+                allowClear
+                value={status}
+                onChange={(value) => {
+                  setError('');
+                  setLoading(true);
+                  setPage(1);
+                  setStatus(value);
+                }}
+                placeholder="Tous les statuts"
+                style={{ minWidth: 190 }}
+                options={Object.entries(commercialLabels).map(([value, label]) => ({ value, label }))}
+              />
+              <Select
+                allowClear
+                aria-label="Filtrer par accompagnement"
+                value={guidance}
+                placeholder="Tous les accompagnements"
+                style={{ minWidth: 230 }}
+                options={Object.entries(guidanceLabels).map(([value, label]) => ({ value, label }))}
+                onChange={(value) => {
+                  setGuidance(value);
+                  setPage(1);
+                  setLoading(true);
+                  setError('');
+                }}
+              />
+              <details style={{ flexBasis: '100%' }}>
+                <summary style={{ cursor: 'pointer', padding: '8px 0' }}>
+                  Dates, cérémonies et relances
+                </summary>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, paddingTop: 8 }}>
+                  <Select
+                    allowClear
+                    aria-label="Filtrer par cérémonie"
+                    value={ceremony}
+                    placeholder="Toutes les cérémonies"
+                    style={{ minWidth: 200 }}
+                    options={ceremonyKinds.map((value) => ({ value, label: ceremonyLabels[value] }))}
+                    onChange={(value) => {
+                      setCeremony(value);
+                      setPage(1);
+                      setLoading(true);
+                      setError('');
+                    }}
+                  />
+                  <Select
+                    aria-label="Ordre des demandes"
+                    value={sort}
+                    style={{ minWidth: 210 }}
+                    options={[
+                      { value: 'recent', label: 'Demandes récentes' },
+                      { value: 'ceremony', label: 'Prochaine cérémonie' },
+                    ]}
+                    onChange={(value) => {
+                      setSort(value);
+                      setPage(1);
+                      setLoading(true);
+                      setError('');
+                    }}
+                  />
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      type="checkbox"
+                      checked={overdue}
+                      onChange={(event) => {
+                        setOverdue(event.target.checked);
+                        setPage(1);
+                        setLoading(true);
+                        setError('');
+                      }}
+                    />
+                    Relances dues
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      type="checkbox"
+                      checked={unknownDates}
+                      onChange={(event) => {
+                        setUnknownDates(event.target.checked);
+                        setPage(1);
+                        setLoading(true);
+                        setError('');
+                      }}
+                    />
+                    Dates à préciser
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      type="checkbox"
+                      checked={soon}
+                      onChange={(event) => {
+                        setSoon(event.target.checked);
+                        setPage(1);
+                        setLoading(true);
+                        setError('');
+                      }}
+                    />
+                    Envoi souhaité sous 4 semaines
+                  </label>
+                </div>
+              </details>
+            </div>
+          </details>
         </div>
-        <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>Les filtres portent sur toutes les demandes. La recherche textuelle porte sur la page affichée. Liste gratuite ≠ commande confirmée.</Typography.Paragraph>
       </Card>
 
-      {error && <div role="alert" style={{ color: '#b42318' }}>{error} <Button onClick={refresh}>Réessayer</Button></div>}
+      {error && (
+        <div role="alert" style={{ color: '#b42318' }}>
+          {error} <Button onClick={refresh}>Réessayer</Button>
+        </div>
+      )}
       {loading ? (
         <Skeleton active paragraph={{ rows: 8 }} />
       ) : (
@@ -175,8 +284,18 @@ export default function AcquisitionRequestsPage() {
           <Table<AcquisitionRequest>
             rowKey="id"
             dataSource={filtered}
-            pagination={{ current: page, pageSize: 20, total, hideOnSinglePage: true, showSizeChanger: false, onChange: (nextPage) => { setLoading(true); setPage(nextPage); } }}
-            scroll={{ x: 1280 }}
+            pagination={{
+              current: page,
+              pageSize: 20,
+              total,
+              hideOnSinglePage: true,
+              showSizeChanger: false,
+              onChange: (nextPage) => {
+                setLoading(true);
+                setPage(nextPage);
+              },
+            }}
+            scroll={{ x: 1000 }}
             locale={{ emptyText: 'Aucune demande reçue.' }}
             columns={[
               {
@@ -194,16 +313,9 @@ export default function AcquisitionRequestsPage() {
                 },
               },
               {
-                title: 'Situation et prochaine action', key: 'guidance', width: 320,
-                render: (_, request) => {
-                  const advice = planningGuidance(request.brief, overviewFromRow(request));
-                  return <div><Tag color="purple">{guidanceLabels[advice.category]}</Tag><p style={{ margin: '6px 0' }}>{advice.action}</p><Typography.Text type="secondary">{request.next_ceremony_date ? `Prochaine cérémonie : ${request.next_ceremony_date}` : 'Dates à préciser'}</Typography.Text></div>;
-                },
-              },
-              {
-                title: 'Liste enregistrée', key: 'planning',
-                render: (_, request) => request.list_invitations == null ? <Typography.Text type="secondary">Pas de liste liée · avancement déclaré : {formatAcquisitionBriefValue(request.brief.guestListPreparation, 'guestListPreparation')}</Typography.Text>
-                  : <span>{request.list_people} personnes uniques<br />{request.list_invitations} invitations prévues<br /><Typography.Text type="secondary">{request.list_unassigned} affectation(s) à préciser</Typography.Text></span>,
+                title: 'Quantité',
+                key: 'quantity',
+                render: (_, request) => <span className="text-sm">{acquisitionQuantityLabel(request)}</span>,
               },
               {
                 title: 'Estimation · non encaissée',
@@ -214,19 +326,30 @@ export default function AcquisitionRequestsPage() {
                 title: 'Suivi commercial',
                 dataIndex: 'commercial_status',
                 key: 'status',
-                render: (value: string) => <Tag color={value === 'new' ? 'blue' : value === 'lost' ? 'default' : 'purple'}>{commercialLabels[value] || value}</Tag>,
+                render: (value: string) => (
+                  <Tag color={value === 'new' ? 'blue' : value === 'lost' ? 'default' : 'purple'}>
+                    {commercialLabels[value] || value}
+                  </Tag>
+                ),
               },
               {
-                title: 'Paiement',
-                dataIndex: 'payment_status',
-                key: 'payment',
-                render: (value: string) => value === 'paid' ? 'Soldé' : value === 'deposit_received' ? 'Acompte reçu' : 'Non reçu',
+                title: 'Envoi souhaité',
+                key: 'sending',
+                render: (_, request) =>
+                  formatAcquisitionBriefValue(request.brief.invitationSendTiming, 'invitationSendTiming'),
               },
               {
-                title: 'Reçue le',
-                dataIndex: 'submitted_at',
-                key: 'date',
-                render: (value: string) => dateLabel(value),
+                title: 'Prochaine action',
+                key: 'next',
+                render: (_, request) => (
+                  <span className="text-sm">
+                    {customerNextAction(
+                      request.commercial_status,
+                      request.payment_status,
+                      request.follow_up_at,
+                    )}
+                  </span>
+                ),
               },
               {
                 title: '',
@@ -234,9 +357,8 @@ export default function AcquisitionRequestsPage() {
                 render: (_, request) => (
                   <Space wrap>
                     <Link href={`/admin/demandes/show/${request.id}`}>
-                      <Button type="link">Ouvrir · {acquisitionReference(request.id)}</Button>
+                      <Button type="link">Ouvrir</Button>
                     </Link>
-                    <DeleteAcquisitionRequestButton requestId={request.id} prospectName={leadOf(request.lead)?.full_name || 'Prospect'} onDeleted={refresh} />
                   </Space>
                 ),
               },

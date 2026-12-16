@@ -2,6 +2,7 @@
 
 import type { AcquisitionAnswers } from '@/lib/acquisition/schema';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { salesConclusion, ceremonySummary } from '@/lib/acquisition/sales';
 import ScheduleFields from '@/components/guest-planning/ScheduleFields';
 import { ceremonyLabels, weddingDisplayNames, type WeddingSchedule } from '@/lib/guest-planning/model';
 
@@ -36,6 +37,7 @@ export default function PostEstimateEvaluation({
     section?.closest('main')?.scrollTo({ top: 0, behavior: 'instant' });
     section?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
   }, [productionStep, stage]);
+  const conclusion = salesConclusion(answers);
   const ceremonies = answers.weddingSchedule || [];
   const selectedCeremony = ceremonies[productionStep - 1];
   const detailsClass =
@@ -68,31 +70,32 @@ export default function PostEstimateEvaluation({
         <section className="space-y-5">
           <div className="rounded-2xl border border-violet-400/40 bg-violet-950/40 p-5">
             <h1 tabIndex={-1} className="text-2xl font-extrabold outline-none">
-              Préparons votre liste d’invités
+              {conclusion.title}
             </h1>
-            <p className="mt-3 text-base leading-relaxed text-violet-100">
-              Commencez par ajouter vos proches : une personne, un couple ou une famille. Vous pourrez ensuite
-              les classer par famille et, si besoin, par cérémonie ou par table.
-            </p>
-            <p className="mt-3 text-sm text-gray-300">
-              C’est gratuit pour organiser votre liste. Vous pouvez commencer sans compte ; un compte sera
-              nécessaire pour la sauvegarder. Aucun envoi d’invitation n’est effectué ici.
-            </p>
+            <p className="mt-3 text-base leading-relaxed text-violet-100">{conclusion.description}</p>
+            {ceremonySummary(answers) && (
+              <p className="mt-3 text-sm text-gray-300">{ceremonySummary(answers)}</p>
+            )}
+            {conclusion.timing && <p className="mt-3 text-sm text-violet-200">{conclusion.timing}</p>}
           </div>
           <button
             className="min-h-14 w-full rounded-xl bg-violet-600 px-4 py-3 font-bold disabled:opacity-50"
             disabled={saving}
-            onClick={onFreeList}
-          >
-            Organiser ma liste d’invités
-          </button>
-          <button
-            className="min-h-12 w-full rounded-xl border border-gray-700 px-4 py-3 text-sm disabled:opacity-50"
-            disabled={saving}
             onClick={onHelp}
           >
-            Je préfère être accompagné sur WhatsApp
+            Voir mon estimation et commander
           </button>
+          <button
+            className="min-h-12 w-full rounded-xl border border-gray-700 px-4 py-3 text-sm text-violet-200 disabled:opacity-50"
+            disabled={saving}
+            onClick={onFreeList}
+          >
+            {conclusion.listLabel}
+          </button>
+          <p className="text-xs leading-relaxed text-gray-400">
+            L’organisation de la liste est facultative. Votre commande et son prix seront confirmés avec
+            l’équipe sur WhatsApp.
+          </p>
           {error && <ErrorMessage>{error}</ErrorMessage>}
         </section>
       )}

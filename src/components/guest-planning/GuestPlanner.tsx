@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { GuestAvatar, GroupBadge, CeremonyBadge, EmptyGuestList } from './GuestVisuals';
 import { useAuth } from '@/providers/auth-provider';
 import ScheduleFields from './ScheduleFields';
 import TablePlanner from './TablePlanner';
@@ -123,12 +124,9 @@ export default function GuestPlanner() {
       try {
         if (userId) {
           const response = await fetch('/api/guest-planning', { cache: 'no-store' });
-          const result = (await response
-            .json()
-            .catch(() => ({
-              error:
-                'Le service de listes n’a pas répondu correctement. Réessayez pour retrouver votre liste.',
-            }))) as {
+          const result = (await response.json().catch(() => ({
+            error: 'Le service de listes n’a pas répondu correctement. Réessayez pour retrouver votre liste.',
+          }))) as {
             plan?: SavedGuestPlan | null;
             error?: string;
             code?: string;
@@ -473,6 +471,42 @@ export default function GuestPlanner() {
         />
       ) : (
         <>
+          <Link
+            aria-label="Commander mes invitations"
+            className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-violet-500/30 bg-violet-500/5 px-4 py-3 text-sm font-semibold text-violet-200"
+            href="/demande?from=list"
+            onClick={(event) => {
+              if (
+                dirty &&
+                !window.confirm(
+                  'Votre liste n’est pas enregistrée. Conserver un brouillon dans cet onglet pendant une heure pour commencer votre commande et reprendre la liste ensuite ?',
+                )
+              ) {
+                event.preventDefault();
+                return;
+              }
+              try {
+                if (dirty)
+                  sessionStorage.setItem(
+                    draftKey,
+                    JSON.stringify({ document: plan, expiresAt: Date.now() + 60 * 60 * 1000 }),
+                  );
+                sessionStorage.setItem(
+                  'eventia-planning-estimate-v1',
+                  JSON.stringify(planningEstimateContext(plan)),
+                );
+                leavingForAuth.current = true;
+                setDirty(false);
+              } catch {
+                event.preventDefault();
+                setError(
+                  'Le brouillon n’a pas pu être conservé. Exportez votre liste avant de commencer la commande.',
+                );
+              }
+            }}
+          >
+            Commander mes invitations<span aria-hidden="true">→</span>
+          </Link>
           <nav aria-label="Vue de la liste" className="flex gap-2">
             {(['guests', 'tables'] as const).map((tab) => (
               <button
@@ -631,11 +665,7 @@ export default function GuestPlanner() {
                 </section>
               )}
               <section className="space-y-3" aria-label="Ma liste d’invités">
-                {!plan.guests.length && (
-                  <div className="rounded-2xl border border-dashed border-gray-700 px-5 py-7 text-center">
-                    <p className="text-sm text-gray-400">Aucun invité. Utilisez « Ajouter des invités ».</p>
-                  </div>
-                )}
+                {!plan.guests.length && <EmptyGuestList />}
                 {plan.guests.length > 0 && !visibleGuests.length && (
                   <p className="py-5 text-sm text-gray-300">
                     Aucun invité ne correspond à ces filtres.{' '}
@@ -653,9 +683,13 @@ export default function GuestPlanner() {
                   </p>
                 )}
                 {displayedGuests.map((item) => (
-                  <article key={item.id} className="rounded-2xl border border-gray-800 bg-gray-900/40 p-4">
+                  <article
+                    key={item.id}
+                    className="rounded-2xl border border-gray-800 bg-gray-900/40 p-4 transition-colors hover:border-violet-500/30"
+                  >
                     <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
+                      <GuestAvatar guest={item} />
+                      <div className="min-w-0 flex-1">
                         {batchMode ? (
                           <label className="flex min-h-11 items-center gap-3 break-words font-semibold">
                             <input
@@ -676,7 +710,11 @@ export default function GuestPlanner() {
                         )}
                         <p className="mt-1 text-sm text-gray-400">
                           {item.people} {item.people === 1 ? 'personne' : 'personnes'}
-                          {item.group ? ` · ${item.group}` : ''}
+                          {item.group && (
+                            <span className="ml-2 inline-block">
+                              <GroupBadge name={item.group} />
+                            </span>
+                          )}
                         </p>
                       </div>
                       <button
@@ -688,8 +726,10 @@ export default function GuestPlanner() {
                       </button>
                     </div>
                     {item.ceremonies.length > 0 && (
-                      <p className="mt-2 text-xs leading-relaxed text-violet-200">
-                        {item.ceremonies.map((kind) => ceremonyLabels[kind]).join(' · ')}
+                      <p className="mt-2 flex flex-wrap gap-1.5">
+                        {item.ceremonies.map((kind) => (
+                          <CeremonyBadge key={kind} ceremony={kind} />
+                        ))}
                       </p>
                     )}
                     <details className="mt-2">
@@ -810,30 +850,6 @@ export default function GuestPlanner() {
           <p className="text-xs leading-relaxed text-gray-400">
             Organisation gratuite. Aucun envoi ni lien d’invitation n’est créé ici ; l’envoi est payant.
           </p>
-          <details className="border-t border-gray-800 pt-3">
-            <summary className="min-h-11 cursor-pointer py-3 text-sm text-violet-200">
-              Et pour préparer mes invitations ?
-            </summary>
-            <p className="mt-2 text-sm text-gray-400">
-              Demandez une estimation pour créer vos invitations. Aucun envoi depuis cette liste.
-            </p>
-            <Link
-              className={`${buttonClass} mt-3`}
-              href="/demande?from=list"
-              onClick={() => {
-                try {
-                  sessionStorage.setItem(
-                    'eventia-planning-estimate-v1',
-                    JSON.stringify(planningEstimateContext(plan)),
-                  );
-                } catch {
-                  /* Optional. */
-                }
-              }}
-            >
-              Préparer mes invitations
-            </Link>
-          </details>
         </>
       )}
     </fieldset>

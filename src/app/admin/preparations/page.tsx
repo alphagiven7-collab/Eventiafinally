@@ -81,23 +81,26 @@ export default function PreparationsPage() {
             placeholder="Nom, email ou téléphone"
           />
           <Button htmlType="submit">Rechercher</Button>
-          <Select
-            aria-label="Filtrer les préparations"
-            value={filter}
-            style={{ minWidth: 240 }}
-            options={[
-              { value: 'all', label: 'Toutes les préparations' },
-              ...Object.entries(guidanceLabels).map(([value, label]) => ({ value, label })),
-              { value: 'unknown_dates', label: 'Dates à préciser' },
-              { value: 'help', label: 'Demande d’aide' },
-              { value: 'overdue', label: 'Relances dues' },
-            ]}
-            onChange={(v) => {
-              setFilter(v);
-              setPage(1);
-              setLoading(true);
-            }}
-          />
+          <details>
+            <summary className="cursor-pointer py-2 text-sm text-gray-500">Filtres</summary>
+            <Select
+              aria-label="Filtrer les préparations"
+              value={filter}
+              style={{ minWidth: 240 }}
+              options={[
+                { value: 'all', label: 'Toutes les préparations' },
+                ...Object.entries(guidanceLabels).map(([value, label]) => ({ value, label })),
+                { value: 'unknown_dates', label: 'Dates à préciser' },
+                { value: 'help', label: 'Demande d’aide' },
+                { value: 'overdue', label: 'Relances dues' },
+              ]}
+              onChange={(v) => {
+                setFilter(v);
+                setPage(1);
+                setLoading(true);
+              }}
+            />
+          </details>
         </form>
       </Card>
       {error && (
@@ -168,7 +171,7 @@ export default function PreparationsPage() {
                 ),
               },
               {
-                title: 'Prochaine action',
+                title: 'Situation',
                 key: 'advice',
                 render: (_, r) => <Tag color="purple">{guidanceLabels[r.category]}</Tag>,
               },

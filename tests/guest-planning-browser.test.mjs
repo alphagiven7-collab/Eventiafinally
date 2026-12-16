@@ -125,7 +125,7 @@ async function fixture(width = 390) {
     await click('Continuer');
     assert.equal((await page.$$('input[type=date]')).length, 1, 'one date at a time');
     await click('Je n’ai pas encore fixé la date');
-    await wait('Préparons votre liste d’invités');
+    await wait('Voir mon estimation et commander');
   };
   return { page, browser, submissions, base, wait, click, label, setDate, text, estimate };
 }
@@ -146,7 +146,7 @@ test(
         f.submissions.at(-1).answers.weddingSchedule.find((x) => x.ceremony === 'religious').date,
         null,
       );
-      await click('Organiser ma liste d’invités');
+      await click('Compléter ma liste d’invités');
       await wait('Ajouter des invités');
       assert.equal(
         await page.$('input[type=date]'),
@@ -223,16 +223,17 @@ test('price appears only after explicit WhatsApp choice; no competing creation b
     assert.equal(before.includes('Estimation indicative'), false);
     assert.equal(before.includes('Je préfère préparer mes invitations'), false);
     assert.equal(before.includes('Votre liste d’abord'), false);
-    await f.click('Je préfère être accompagné sur WhatsApp');
+    assert.match(before, /liste actuelle/);
+    await f.click('Voir mon estimation et commander');
     await f.wait('Votre estimation pour les invitations');
     assert.equal(f.submissions.at(-1).answers.planningGoal, 'help');
     const link = await f.page.$eval('a[target="_blank"]', (a) => a.href);
-    assert.match(decodeURIComponent(link), /estimation indicative/);
+    assert.match(decodeURIComponent(link), /Estimation indicative/);
     assert.match(await f.text(), /Jusqu’à/);
     await f.click('Retour');
-    await f.wait('Préparons votre liste d’invités');
+    await f.wait('Voir mon estimation et commander');
     assert.equal((await f.text()).includes('Estimation indicative'), false);
-    await f.click('Organiser ma liste d’invités');
+    await f.click('Compléter ma liste d’invités');
     await f.wait('Ajouter des invités');
     assert.equal(f.submissions.at(-1).answers.planningGoal, 'organize');
   } finally {
@@ -319,11 +320,67 @@ test('skipping the questionnaire does not expose an automatic price', options, a
     await f.wait('Quelles cérémonies préparez-vous ?');
     assert.equal((await f.text()).includes('Estimation indicative'), false);
     await f.click('Je préciserai mes cérémonies plus tard');
-    await f.wait('Préparons votre liste d’invités');
-    await f.click('Je préfère être accompagné sur WhatsApp');
+    await f.wait('Voir mon estimation et commander');
+    await f.click('Voir mon estimation et commander');
     await f.wait('Votre estimation pour les invitations');
     assert.match(await f.text(), /À préciser ensemble/);
   } finally {
     await f.browser.close();
   }
 });
+
+test(
+  'sales conclusions reflect ready and unstarted lists and never force organization',
+  options,
+  async () => {
+    for (const [answer, expected] of [
+      ['Pas encore', 'même sans liste complète'],
+      ['Elle est prête avec les numéros de téléphone', 'Votre liste est prête'],
+    ]) {
+      const f = await fixture();
+      try {
+        await f.page.goto(`${f.base.origin}/demande`, { waitUntil: 'networkidle0' });
+        await f.page.type('input[autocomplete=name]', 'Exemple');
+        await f.page.type('input[type=tel]', '0845370370');
+        await f.click('Envoyer ma demande');
+        await f.click('Plus tard');
+        await f.click('50 à 100');
+        await f.click(answer);
+        await f.wait('Quelles cérémonies préparez-vous ?');
+        await f.click('Je préciserai mes cérémonies plus tard');
+        await f.wait(expected);
+        assert.equal((await f.text()).includes('Estimation indicative'), false);
+        await f.click('Voir mon estimation et commander');
+        await f.wait('Votre estimation pour les invitations');
+        const href = await f.page.$eval('a[target="_blank"]', (a) => a.href);
+        assert.match(decodeURIComponent(href), /commencer ma commande/);
+      } finally {
+        await f.browser.close();
+      }
+    }
+  },
+);
+
+test(
+  'ordering from an unsaved list asks permission and preserves the draft without uploading guest names',
+  options,
+  async () => {
+    const f = await fixture();
+    try {
+      f.page.on('dialog', (d) => d.accept());
+      await f.page.goto(`${f.base.origin}/ma-liste`, { waitUntil: 'networkidle0' });
+      await f.click('Ajouter des invités');
+      await f.label('Prénom et nom', 'Invité à conserver', 'form');
+      await f.click('Valider la fiche');
+      await f.click('Commander mes invitations');
+      await f.page.waitForFunction(() => location.pathname === '/demande');
+      const draft = await f.page.evaluate(() =>
+        JSON.parse(sessionStorage.getItem('eventia-guest-plan-auth-draft-v1')),
+      );
+      assert.equal(draft.document.guests[0].name, 'Invité à conserver');
+      assert.equal(f.submissions.length, 0, 'navigation toward an order must not submit guest personal data');
+    } finally {
+      await f.browser.close();
+    }
+  },
+);

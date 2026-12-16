@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Armchair } from 'lucide-react';
 import {
   ceremonyLabels,
   planningTableKey,
@@ -202,7 +203,10 @@ export default function TablePlanner({
                     key={t.id}
                     className="min-w-0 rounded-2xl border border-gray-700 bg-gray-900/40 p-4"
                   >
-                    <h3 className="break-words font-bold">{t.name}</h3>
+                    <h3 className="flex items-center gap-2 break-words font-bold">
+                      <Armchair size={18} aria-hidden="true" className="shrink-0 text-violet-300" />
+                      {t.name}
+                    </h3>
                     <p
                       className={
                         t.capacity !== null && used > t.capacity

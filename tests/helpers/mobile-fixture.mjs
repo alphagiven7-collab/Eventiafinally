@@ -64,7 +64,7 @@ export async function mobileFixture(
   const bundle = await build({
     absWorkingDir: root,
     stdin: {
-      contents: `import React from'react';import{createRoot}from'react-dom/client';import{App}from'antd';import Component from'${component}';window.writes=[];window.toasts=[];window.fixtureGuests=${JSON.stringify([guest])};createRoot(document.getElementById('root')).render(<App><Component {...${JSON.stringify(props)}}/></App>);`,
+      contents: `import React from'react';import{createRoot}from'react-dom/client';import{App}from'antd';import Component from'${component}';window.writes=[];window.toasts=[];window.fixtureGuests=${JSON.stringify([guest])};createRoot(document.getElementById('root')).render(<App><Component onUpdated={async()=>{window.refreshed=true}} {...${JSON.stringify(props)}}/></App>);`,
       resolveDir: root,
       loader: 'tsx',
     },

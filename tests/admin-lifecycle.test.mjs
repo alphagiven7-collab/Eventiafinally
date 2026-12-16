@@ -199,3 +199,42 @@ test('table CSV accepts partial files, normalizes tables and suggests new tables
   assert.equal(duplicate.newTables.length, 0);
   assert.equal(previewTableCsv('nom,autre\nAline,x', [guest], tables).fatal, true);
 });
+
+const { previewTableCleanup } = load('src/lib/guests/table-cleanup.ts');
+test('cleanup clears only assigned missing names in the selected side', () => {
+  const list = [
+    { ...guest, family_side: 'groom', name: 'Present' },
+    { ...guest, id: 'missing', family_side: 'groom', name: 'Missing' },
+    { ...guest, id: 'bride', family_side: 'bride', name: 'Bride' },
+    { ...guest, id: 'unknown', name: 'Unclassified' },
+    { ...guest, id: 'unseated', family_side: 'groom', name: 'Unseated', table_number: '' },
+  ];
+  const result = previewTableCleanup('nom,table\nPresent,Other', list, 'groom');
+  assert.deepEqual(result.changes, [{ id: 'missing', name: 'Missing', table: 'Parents' }]);
+  assert.equal(result.matched, 1);
+  assert.equal(result.fatal, false);
+  assert.equal(list[0].table_number, 'Parents');
+});
+test('cleanup fails closed for empty/wrong files and protects uncertain homonyms', () => {
+  const list = [
+    { ...guest, family_side: 'bride' },
+    { ...guest, id: 'other', family_side: 'bride' },
+  ];
+  assert.equal(previewTableCleanup('nom\nNobody', list, 'bride').fatal, true);
+  assert.equal(previewTableCleanup('nom', list, 'bride').fatal, true);
+  assert.equal(previewTableCleanup('telephone\n123', list, 'bride').fatal, true);
+  const ambiguous = previewTableCleanup('nom\nAline', list, 'bride');
+  assert.equal(ambiguous.issues.length, 1);
+  assert.equal(ambiguous.changes.length, 0);
+  const wrongId = previewTableCleanup('id,nom\nwrong,Aline', list, 'bride');
+  assert.equal(wrongId.changes.length, 0);
+  assert.equal(wrongId.fatal, true);
+});
+test('cleanup reference may contain id only and a CSV blank table still preserves its guest', () => {
+  const list = [
+    { ...guest, family_side: 'groom' },
+    { ...guest, id: 'other', name: 'Other', family_side: 'groom' },
+  ];
+  assert.equal(previewTableCleanup('id\n' + guest.id, list, 'groom').changes[0].id, 'other');
+  assert.equal(previewTableCleanup('nom,table\nAline,', list, 'groom').changes.length, 1);
+});

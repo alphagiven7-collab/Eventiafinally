@@ -22,6 +22,7 @@ import {
   type GuestDraft,
 } from '@/lib/guests/store';
 import TaskDialog from '@/components/admin/TaskDialog';
+import TableCsvCleanup from '@/components/admin/TableCsvCleanup';
 import TableCsvUpdater from '@/components/admin/TableCsvUpdater';
 import { parseGuestCsv } from '@/lib/guests/csv';
 import { isSupabaseReady } from '@/config/supabase';
@@ -296,6 +297,9 @@ function GuestManagementContent() {
   const [bulkNewGroupName, setBulkNewGroupName] = useState('');
   const [bulkUpdating, setBulkUpdating] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [cleanupBusy, setCleanupBusy] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [tableSearch, setTableSearch] = useState('');
   const [tableImportOpen, setTableImportOpen] = useState(false);
   const [openTool, setOpenTool] = useState<GuestTool | null>(null);
   const [editingGuest, setEditingGuest] = useState<Guest | null>(null);
@@ -351,8 +355,8 @@ function GuestManagementContent() {
           const { data } = await createClient().from('events').select('*').eq('id', requested).maybeSingle();
           if (data) available = [fromDatabase(data), ...evts];
         }
-        const superAdmin=await isCurrentSuperAdmin(user.id);
-        available=available.filter(e=>superAdmin || (!e.isBlocked&&Number(e.guestLimit)>3));
+        const superAdmin = await isCurrentSuperAdmin(user.id);
+        available = available.filter((e) => superAdmin || (!e.isBlocked && Number(e.guestLimit) > 3));
         setEvents(available);
         const chosen = available.find((event) => event.id === requested);
         if (chosen) setSelectedEventId(chosen.id);
@@ -480,6 +484,7 @@ function GuestManagementContent() {
           guest.name.toLocaleLowerCase('fr').includes(query) ||
           (guest.phone || '').includes(query) ||
           (guest.email || '').toLocaleLowerCase('fr').includes(query) ||
+          (tableKey(query) !== '' && tableKey(guest.table_number).includes(tableKey(query))) ||
           drinkLabel(guest, drinkNames).toLocaleLowerCase('fr').includes(query)
         );
       })
@@ -1358,6 +1363,8 @@ function GuestManagementContent() {
               setTableName('');
               setEditingTableName(null);
               setTableImportOpen(false);
+              setCleanupOpen(false);
+              setTableSearch('');
               setOpenTool(null);
               setEditingGuest(null);
               setCsvPreview(null);
@@ -1469,6 +1476,45 @@ function GuestManagementContent() {
 
         {activeTab === 'tables' && (
           <section className="space-y-3">
+            <label className="block text-sm font-semibold">
+              Rechercher une table
+              <input
+                type="search"
+                aria-label="Rechercher une table"
+                value={tableSearch}
+                onChange={(e) => setTableSearch(e.target.value)}
+                placeholder="Nom ou numéro de table"
+                className="mt-1 min-h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-base text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => setCleanupOpen(true)}
+              className="min-h-11 rounded-xl border border-gray-200 px-4 text-sm font-semibold dark:border-gray-700"
+            >
+              Retirer les absents du CSV des tables
+            </button>
+            {cleanupOpen && (
+              <TaskDialog
+                title="Nettoyer les placements depuis un CSV"
+                onClose={() => {
+                  if (!cleanupBusy) setCleanupOpen(false);
+                }}
+              >
+                <TableCsvCleanup
+                  onBusyChange={setCleanupBusy}
+                  key={selectedEventId}
+                  eventId={selectedEventId}
+                  guests={guests}
+                  onUpdated={async () => {
+                    const r = await listAllEventGuests(createClient(), selectedEventId);
+                    if (r.error) throw Error(r.error);
+                    setGuests(r.guests);
+                  }}
+                />
+              </TaskDialog>
+            )}
+
             <button
               type="button"
               onClick={() => setTableImportOpen(true)}
@@ -1553,167 +1599,182 @@ function GuestManagementContent() {
               </div>
             </div>
 
-            {tables.map((table) => {
-              const assigned = guests.filter(
-                (guest) => tableKey(guest.table_number) === tableKey(table.name),
-              );
-              const used = assigned.reduce((sum, guest) => sum + seatsAtTable(guest), 0);
-              const overCapacity = used > table.seats;
-              return (
-                <article
-                  key={table.name}
-                  className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      {editingTableName?.currentName === table.name ? (
-                        <div className="flex min-w-0 items-center gap-2">
-                          <input
-                            autoFocus
-                            value={editingTableName.value}
-                            onChange={(event) =>
-                              setEditingTableName({ ...editingTableName, value: event.target.value })
-                            }
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter') {
-                                event.preventDefault();
-                                void renameTable(table.name);
+            {tableSearch.trim() &&
+              !tables.some((t) => tableKey(t.name).includes(tableKey(tableSearch))) &&
+              !unregisteredTables.some((t) => tableKey(t).includes(tableKey(tableSearch))) && (
+                <p role="status" className="py-4 text-sm text-gray-500">
+                  Aucune table trouvée.
+                </p>
+              )}
+            {tables
+              .filter((table) => tableKey(table.name).includes(tableKey(tableSearch)))
+              .map((table) => {
+                const assigned = guests.filter(
+                  (guest) => tableKey(guest.table_number) === tableKey(table.name),
+                );
+                const used = assigned.reduce((sum, guest) => sum + seatsAtTable(guest), 0);
+                const overCapacity = used > table.seats;
+                return (
+                  <article
+                    key={table.name}
+                    className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        {editingTableName?.currentName === table.name ? (
+                          <div className="flex min-w-0 items-center gap-2">
+                            <input
+                              autoFocus
+                              value={editingTableName.value}
+                              onChange={(event) =>
+                                setEditingTableName({ ...editingTableName, value: event.target.value })
                               }
-                              if (event.key === 'Escape') setEditingTableName(null);
-                            }}
-                            aria-label={`Nouveau nom pour ${table.name}`}
-                            className="min-h-10 min-w-0 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void renameTable(table.name)}
-                            disabled={renamingTable}
-                            aria-label={`Enregistrer le nouveau nom de ${table.name}`}
-                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white disabled:opacity-50"
-                          >
-                            <Check className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingTableName(null)}
-                            disabled={renamingTable}
-                            aria-label="Annuler le renommage"
-                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-200"
-                          >
-                            <X className="h-4 w-4" />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex min-w-0 items-center gap-2">
-                          <h3 className="truncate font-semibold text-gray-900 dark:text-gray-100">
-                            {table.name}
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingTableName({ currentName: table.name, value: table.name })
-                            }
-                            aria-label={`Renommer la table ${table.name}`}
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-violet-700 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-violet-300"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-                      <p
-                        className={`mt-0.5 text-xs font-medium ${overCapacity ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-300'}`}
-                      >
-                        {used} / {table.seats} places occupées · {assigned.length} invitation(s)
-                        {overCapacity ? ' · capacité dépassée' : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-                        Capacité
-                        <input
-                          key={`${table.name}-${table.seats}`}
-                          type="number"
-                          min={1}
-                          step={1}
-                          defaultValue={table.seats}
-                          aria-label={`Capacité de la table ${table.name}`}
-                          onBlur={(event) => {
-                            const seats = Number(event.currentTarget.value);
-                            if (!Number.isInteger(seats) || seats < 1 || seats === table.seats) return;
-                            void saveTables(
-                              tables.map((item) => (item.name === table.name ? { ...item, seats } : item)),
-                            );
-                          }}
-                          className="w-20 rounded-lg border border-gray-200 bg-gray-50 px-2 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => void saveTables(tables.filter((item) => item.name !== table.name))}
-                        className="min-h-10 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-900/20"
-                      >
-                        Retirer
-                      </button>
-                    </div>
-                  </div>
-                  {assigned.length > 0 ? (
-                    <ul className="mt-3 divide-y divide-gray-100 dark:divide-gray-700">
-                      {assigned.map((guest) => (
-                        <li
-                          key={guest.id}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault();
+                                  void renameTable(table.name);
+                                }
+                                if (event.key === 'Escape') setEditingTableName(null);
+                              }}
+                              aria-label={`Nouveau nom pour ${table.name}`}
+                              className="min-h-10 min-w-0 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void renameTable(table.name)}
+                              disabled={renamingTable}
+                              aria-label={`Enregistrer le nouveau nom de ${table.name}`}
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white disabled:opacity-50"
+                            >
+                              <Check className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingTableName(null)}
+                              disabled={renamingTable}
+                              aria-label="Annuler le renommage"
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-200"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex min-w-0 items-center gap-2">
+                            <h3 className="truncate font-semibold text-gray-900 dark:text-gray-100">
+                              {table.name}
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingTableName({ currentName: table.name, value: table.name })
+                              }
+                              aria-label={`Renommer la table ${table.name}`}
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-violet-700 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-violet-300"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                        <p
+                          className={`mt-0.5 text-xs font-medium ${overCapacity ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-300'}`}
                         >
-                          <span className="min-w-0 flex-1 truncate text-sm text-gray-800 dark:text-gray-200">
-                            {guest.name}
-                            <span className="ml-2 text-xs text-gray-400">{seatsAtTable(guest)} place(s)</span>
-                          </span>
-                          <select
-                            aria-label={`Changer la table de ${guest.name}`}
-                            value={guest.table_number || ''}
-                            onChange={(event) => void assignTable(guest, event.target.value)}
-                            className="min-h-10 max-w-48 rounded-lg border border-gray-200 bg-gray-50 px-2 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+                          {used} / {table.seats} places occupées · {assigned.length} invitation(s)
+                          {overCapacity ? ' · capacité dépassée' : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                          Capacité
+                          <input
+                            key={`${table.name}-${table.seats}`}
+                            type="number"
+                            min={1}
+                            step={1}
+                            defaultValue={table.seats}
+                            aria-label={`Capacité de la table ${table.name}`}
+                            onBlur={(event) => {
+                              const seats = Number(event.currentTarget.value);
+                              if (!Number.isInteger(seats) || seats < 1 || seats === table.seats) return;
+                              void saveTables(
+                                tables.map((item) => (item.name === table.name ? { ...item, seats } : item)),
+                              );
+                            }}
+                            className="w-20 rounded-lg border border-gray-200 bg-gray-50 px-2 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => void saveTables(tables.filter((item) => item.name !== table.name))}
+                          className="min-h-10 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-900/20"
+                        >
+                          Retirer
+                        </button>
+                      </div>
+                    </div>
+                    {assigned.length > 0 ? (
+                      <ul className="mt-3 divide-y divide-gray-100 dark:divide-gray-700">
+                        {assigned.map((guest) => (
+                          <li
+                            key={guest.id}
+                            className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
                           >
-                            <option value="">Sans table</option>
-                            {tableChoices(guest.table_number).map((name) => (
-                              <option key={name} value={name}>
-                                {name}
-                              </option>
-                            ))}
-                          </select>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="mt-3 text-xs text-gray-400">Aucun invité attribué à cette table.</p>
-                  )}
-                </article>
-              );
-            })}
+                            <span className="min-w-0 flex-1 truncate text-sm text-gray-800 dark:text-gray-200">
+                              {guest.name}
+                              <span className="ml-2 text-xs text-gray-400">
+                                {seatsAtTable(guest)} place(s)
+                              </span>
+                            </span>
+                            <select
+                              aria-label={`Changer la table de ${guest.name}`}
+                              value={guest.table_number || ''}
+                              onChange={(event) => void assignTable(guest, event.target.value)}
+                              className="min-h-10 max-w-48 rounded-lg border border-gray-200 bg-gray-50 px-2 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+                            >
+                              <option value="">Sans table</option>
+                              {tableChoices(guest.table_number).map((name) => (
+                                <option key={name} value={name}>
+                                  {name}
+                                </option>
+                              ))}
+                            </select>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-3 text-xs text-gray-400">Aucun invité attribué à cette table.</p>
+                    )}
+                  </article>
+                );
+              })}
 
-            {unregisteredTables.map((name) => (
-              <div
-                key={name}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-900/20"
-              >
-                <div>
-                  <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
-                    {name} · table à configurer
-                  </p>
-                  <p className="text-xs text-amber-800 dark:text-amber-200">
-                    {seatsUsed(name)} place(s) déjà attribuée(s)
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void saveTables([...tables, { name, seats: Math.max(8, seatsUsed(name)) }])}
-                  className="min-h-10 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700"
+            {unregisteredTables
+              .filter((name) => tableKey(name).includes(tableKey(tableSearch)))
+              .map((name) => (
+                <div
+                  key={name}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-900/20"
                 >
-                  Créer cette table
-                </button>
-              </div>
-            ))}
+                  <div>
+                    <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
+                      {name} · table à configurer
+                    </p>
+                    <p className="text-xs text-amber-800 dark:text-amber-200">
+                      {seatsUsed(name)} place(s) déjà attribuée(s)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void saveTables([...tables, { name, seats: Math.max(8, seatsUsed(name)) }])
+                    }
+                    className="min-h-10 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700"
+                  >
+                    Créer cette table
+                  </button>
+                </div>
+              ))}
 
-            {withoutTable.length > 0 && (
+            {withoutTable.length > 0 && !tableSearch.trim() && (
               <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">
                 <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                   Invités sans table · {withoutTable.length}

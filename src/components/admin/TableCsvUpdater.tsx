@@ -9,15 +9,18 @@ export default function TableCsvUpdater({
   guests,
   tables,
   onUpdated,
+  standalone = false,
 }: {
   eventId: string;
   guests: Guest[];
   tables: NonNullable<EventWithSettings['tables']>;
   onUpdated: () => Promise<void>;
+  standalone?: boolean;
 }) {
   const [text, setText] = useState(''),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState('');
+  const uploadInput = useRef<HTMLInputElement>(null);
   const pending = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -91,11 +94,14 @@ export default function TableCsvUpdater({
       pending.current = false;
     }
   };
+  const Container = standalone ? 'section' : 'details';
   return (
-    <details className="mt-4 border-t border-gray-200 pt-3 dark:border-gray-700">
-      <summary className="cursor-pointer py-2 text-sm font-semibold">
-        Mettre à jour les tables uniquement
-      </summary>
+    <Container className={standalone ? '' : 'mt-4 border-t border-gray-200 pt-3 dark:border-gray-700'}>
+      {!standalone && (
+        <summary className="cursor-pointer py-2 text-sm font-semibold">
+          Mettre à jour les tables uniquement
+        </summary>
+      )}
       <div className="space-y-3 py-3 text-sm">
         <p>
           Invités existants uniquement. Les autres informations restent inchangées. Une table vide conserve le
@@ -104,14 +110,22 @@ export default function TableCsvUpdater({
         <button type="button" disabled={busy} onClick={download} className="min-h-11 rounded-lg border px-3">
           Télécharger le modèle avec mes invités
         </button>
-        <label className="block">
-          Fichier CSV
+        <div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => uploadInput.current?.click()}
+            className="inline-flex min-h-11 items-center rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            Choisir mon CSV de tables
+          </button>
           <input
+            ref={uploadInput}
             aria-label="CSV de mise à jour des tables"
             disabled={busy}
             type="file"
             accept=".csv,text/csv"
-            className="mt-2 block w-full text-xs"
+            className="peer sr-only"
             onChange={async (e) => {
               const f = e.target.files?.[0];
               e.target.value = '';
@@ -126,7 +140,10 @@ export default function TableCsvUpdater({
               setMessage('');
             }}
           />
-        </label>
+          <p className="mt-2 text-xs text-gray-500">
+            {text ? 'Fichier chargé : vérifiez les changements ci-dessous.' : 'CSV · 2 Mo maximum'}
+          </p>
+        </div>
         {preview && (
           <>
             <p>{preview.changes.length} changement(s) proposé(s).</p>
@@ -157,6 +174,6 @@ export default function TableCsvUpdater({
         )}
         {message && <p role="status">{message}</p>}
       </div>
-    </details>
+    </Container>
   );
 }

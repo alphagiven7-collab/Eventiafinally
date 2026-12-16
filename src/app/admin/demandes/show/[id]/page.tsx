@@ -317,7 +317,7 @@ export default function AcquisitionRequestDetailsPage() {
                           key={key}
                           style={{
                             display: 'grid',
-                            gridTemplateColumns: 'minmax(130px, 0.35fr) minmax(0, 1fr)',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
                             gap: 12,
                             borderBottom: '1px solid #f0f0f0',
                             padding: '11px 0',
@@ -412,7 +412,7 @@ export default function AcquisitionRequestDetailsPage() {
                     style={{
                       display: 'grid',
                       gap: 14,
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
                     }}
                   >
                     <label>

@@ -103,7 +103,7 @@ export default function UnlockEventPage() {
         <Typography.Title level={4} style={{ marginTop: 0 }}>{result?.title || 'Invitation'}</Typography.Title>
         <Typography.Paragraph>
           {owner || 'Organisateur'} · {result?.is_published ? 'Publiée' : 'Brouillon'}
-          {used != null ? ` · ${used} invitation${used > 1 ? 's' : ''} envoyée${used > 1 ? 's' : ''}` : ''}
+          {used != null ? ` · ${used} invitation${used > 1 ? 's' : ''} créée${used > 1 ? 's' : ''}` : ''}
           {` · ${answers.confirmed} confirmée${answers.confirmed > 1 ? 's' : ''}`}
           {` · ${answers.pending} en attente`}
           {` · ${answers.declined} refusée${answers.declined > 1 ? 's' : ''}`}

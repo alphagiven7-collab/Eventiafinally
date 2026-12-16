@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
+import ResponsiveRecords from '@/components/admin/ResponsiveRecords';
 import Link from 'next/link';
 import { Alert, Button, Card, Checkbox, Input, Select, Skeleton, Table, Tabs, Tag, Typography } from 'antd';
 import {
@@ -305,22 +306,44 @@ export default function PreparationDetail() {
               }))}
             />
           </div>
-          <Table<PlanningGuest>
-            rowKey="id"
-            dataSource={guests}
-            scroll={{ x: 650 }}
-            columns={[
-              { title: 'Invité', dataIndex: 'name' },
-              { title: 'Personnes', dataIndex: 'people' },
-              { title: 'Famille / groupe', dataIndex: 'group' },
-              { title: 'Téléphone', dataIndex: 'phone' },
-              {
-                title: 'Cérémonies',
-                key: 'ceremonies',
-                render: (_, g) => g.ceremonies.map((c) => ceremonyLabels[c]).join(' · '),
-              },
-            ]}
-          />
+          <ResponsiveRecords
+            items={guests}
+            rowKey={(g) => g.id}
+            renderCard={(g) => (
+              <>
+                <strong>{g.name}</strong>
+                <p className="text-sm">
+                  {g.people} personne(s){g.group ? ` · ${g.group}` : ''}
+                </p>
+                <p className="text-sm text-gray-500">
+                  {g.ceremonies.map((c) => ceremonyLabels[c]).join(' · ') || 'Cérémonies non précisées'}
+                </p>
+                {g.phone && (
+                  <details>
+                    <summary className="min-h-11 cursor-pointer py-3 text-sm">Coordonnées</summary>
+                    <p>{g.phone}</p>
+                  </details>
+                )}
+              </>
+            )}
+          >
+            <Table<PlanningGuest>
+              rowKey="id"
+              dataSource={guests}
+              scroll={{ x: 650 }}
+              columns={[
+                { title: 'Invité', dataIndex: 'name' },
+                { title: 'Personnes', dataIndex: 'people' },
+                { title: 'Famille / groupe', dataIndex: 'group' },
+                { title: 'Téléphone', dataIndex: 'phone' },
+                {
+                  title: 'Cérémonies',
+                  key: 'ceremonies',
+                  render: (_, g) => g.ceremonies.map((c) => ceremonyLabels[c]).join(' · '),
+                },
+              ]}
+            />{' '}
+          </ResponsiveRecords>
         </Card>
       ),
     },
@@ -502,16 +525,29 @@ export default function PreparationDetail() {
                   Les tables sans capacité indiquée recevront le nombre de places importées. Les tables
                   existantes ne seront pas modifiées.
                 </p>
-                <Table
-                  rowKey={(_, index) => String(index)}
-                  dataSource={preview.guests}
-                  scroll={{ x: 500 }}
-                  columns={[
-                    { title: 'Invité', dataIndex: 'name' },
-                    { title: 'Personnes', dataIndex: 'people' },
-                    { title: 'Table', dataIndex: 'table', render: (v) => v || 'Sans table' },
-                  ]}
-                />
+                <ResponsiveRecords
+                  items={preview.guests.map((g, index) => ({ ...g, previewKey: String(index) }))}
+                  rowKey={(g) => g.previewKey}
+                  renderCard={(g) => (
+                    <>
+                      <strong>{g.name}</strong>
+                      <p className="text-sm">
+                        {g.people} personne(s) · {g.table || 'Sans table'}
+                      </p>
+                    </>
+                  )}
+                >
+                  <Table
+                    rowKey={(_, index) => String(index)}
+                    dataSource={preview.guests}
+                    scroll={{ x: 500 }}
+                    columns={[
+                      { title: 'Invité', dataIndex: 'name' },
+                      { title: 'Personnes', dataIndex: 'people' },
+                      { title: 'Table', dataIndex: 'table', render: (v) => v || 'Sans table' },
+                    ]}
+                  />{' '}
+                </ResponsiveRecords>
                 <Checkbox checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)}>
                   Je confirme les destinataires, la cérémonie et les tables de cet import.
                 </Checkbox>

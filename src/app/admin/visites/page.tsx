@@ -1,5 +1,6 @@
 'use client';
 
+import ResponsiveRecords from '@/components/admin/ResponsiveRecords';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { App, Button, Card, Progress, Skeleton, Table, Tag, Typography } from 'antd';
@@ -126,57 +127,97 @@ function VisitesView() {
       title: '',
       key: 'link',
       width: 140,
-      render: (_, event) => (
-        event.is_published && !event.is_blocked
-          ? <Link href={`/e/${event.slug}`} target="_blank">Voir l’invitation</Link>
-          : <Typography.Text type="secondary">Indisponible</Typography.Text>
-      ),
+      render: (_, event) =>
+        event.is_published && !event.is_blocked ? (
+          <Link href={`/e/${event.slug}`} target="_blank">
+            Voir l’invitation
+          </Link>
+        ) : (
+          <Typography.Text type="secondary">Indisponible</Typography.Text>
+        ),
     },
   ];
 
   if (!isSupabaseReady()) {
-    return <Typography.Text type="danger">La connexion à la base de données n’est pas configurée.</Typography.Text>;
+    return (
+      <Typography.Text type="danger">La connexion à la base de données n’est pas configurée.</Typography.Text>
+    );
   }
 
   return (
     <div style={{ maxWidth: 1200, display: 'grid', gap: 20 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
         <div>
-          <Typography.Title level={3} style={{ margin: 0 }}>Clics sur les invitations</Typography.Title>
+          <Typography.Title level={3} style={{ margin: 0 }}>
+            Clics sur les invitations
+          </Typography.Title>
           <Typography.Text type="secondary">
             Une ouverture est comptée lorsqu’une personne consulte une invitation publiée.
           </Typography.Text>
         </div>
-        <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>Actualiser</Button>
+        <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+          Actualiser
+        </Button>
       </div>
 
       {loading ? (
         <Skeleton active paragraph={{ rows: 8 }} />
       ) : (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 16 }}>
+          <div
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 16 }}
+          >
             <Card style={{ borderRadius: 16 }}>
               <Typography.Text type="secondary">Ouvertures au total</Typography.Text>
-              <Typography.Title level={2} style={{ margin: '6px 0 0' }}>{totalViews.toLocaleString('fr-FR')}</Typography.Title>
+              <Typography.Title level={2} style={{ margin: '6px 0 0' }}>
+                {totalViews.toLocaleString('fr-FR')}
+              </Typography.Title>
             </Card>
             <Card style={{ borderRadius: 16 }}>
               <Typography.Text type="secondary">Invitations consultées</Typography.Text>
               <Typography.Title level={2} style={{ margin: '6px 0 0' }}>
-                {viewedInvitations} <Typography.Text type="secondary" style={{ fontSize: 16, fontWeight: 400 }}>/ {publicEvents.length} publiées</Typography.Text>
+                {viewedInvitations}{' '}
+                <Typography.Text type="secondary" style={{ fontSize: 16, fontWeight: 400 }}>
+                  / {publicEvents.length} publiées
+                </Typography.Text>
               </Typography.Title>
             </Card>
           </div>
 
           <Card title="Ouvertures par type d’événement" style={{ borderRadius: 16 }}>
             {categoryViews.length === 0 ? (
-              <Typography.Text type="secondary">Aucune invitation publiée à mesurer pour le moment.</Typography.Text>
+              <Typography.Text type="secondary">
+                Aucune invitation publiée à mesurer pour le moment.
+              </Typography.Text>
             ) : (
               <div style={{ display: 'grid', gap: 12 }}>
                 {categoryViews.map((category) => (
-                  <div key={category.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 1fr) minmax(120px, 3fr) 70px', alignItems: 'center', gap: 12 }}>
+                  <div
+                    key={category.label}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(0, 1fr) 50px',
+                      alignItems: 'center',
+                      gap: 12,
+                    }}
+                  >
                     <Typography.Text>{category.label}</Typography.Text>
-                    <Progress percent={Math.round((category.count / maxCategoryViews) * 100)} showInfo={false} />
-                    <Typography.Text strong style={{ textAlign: 'right' }}>{category.count.toLocaleString('fr-FR')}</Typography.Text>
+                    <Progress
+                      style={{ gridRow: 2, gridColumn: '1 / -1' }}
+                      percent={Math.round((category.count / maxCategoryViews) * 100)}
+                      showInfo={false}
+                    />
+                    <Typography.Text strong style={{ textAlign: 'right' }}>
+                      {category.count.toLocaleString('fr-FR')}
+                    </Typography.Text>
                   </div>
                 ))}
               </div>
@@ -184,14 +225,44 @@ function VisitesView() {
           </Card>
 
           <Card title="Détail par invitation" style={{ borderRadius: 16 }}>
-            <Table<InvitationStats>
-              rowKey="id"
-              columns={columns}
-              dataSource={events}
-              pagination={{ pageSize: 10, showSizeChanger: true }}
-              scroll={{ x: 760 }}
-              locale={{ emptyText: 'Aucune invitation enregistrée.' }}
-            />
+            <ResponsiveRecords
+              items={events}
+              rowKey={(e) => e.id}
+              renderCard={(event) => (
+                <>
+                  <div className="flex items-start justify-between gap-3">
+                    <strong>{event.title || 'Sans titre'}</strong>
+                    <Tag color="purple">{event.view_count || 0} ouvertures</Tag>
+                  </div>
+                  <p className="text-sm text-gray-500">
+                    {eventTypeLabel(event.event_type)} ·{' '}
+                    {event.event_date
+                      ? new Date(event.event_date).toLocaleDateString('fr-FR')
+                      : 'Date à préciser'}
+                  </p>
+                  {event.is_published && !event.is_blocked ? (
+                    <Link
+                      className="inline-flex min-h-11 items-center text-sm font-semibold"
+                      href={`/e/${event.slug}`}
+                      target="_blank"
+                    >
+                      Voir l’invitation →
+                    </Link>
+                  ) : (
+                    <Tag>Non accessible au public</Tag>
+                  )}
+                </>
+              )}
+            >
+              <Table<InvitationStats>
+                rowKey="id"
+                columns={columns}
+                dataSource={events}
+                pagination={{ pageSize: 10, showSizeChanger: true }}
+                scroll={{ x: 760 }}
+                locale={{ emptyText: 'Aucune invitation enregistrée.' }}
+              />{' '}
+            </ResponsiveRecords>
           </Card>
         </>
       )}

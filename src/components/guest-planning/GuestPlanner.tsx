@@ -525,7 +525,8 @@ export default function GuestPlanner() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs text-gray-300">
                   <strong className="text-white">{summary.people}</strong> personnes ·{' '}
-                  <strong className="text-white">{summary.invitations}</strong> invitations prévues
+                  <strong className="text-white">{summary.invitations}</strong>{' '}
+                  {summary.invitations === 1 ? 'invitation prévue' : 'invitations prévues'}
                 </p>
                 <button
                   aria-label="Ajouter des invités"

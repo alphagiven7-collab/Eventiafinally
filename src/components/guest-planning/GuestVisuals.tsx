@@ -1,5 +1,4 @@
 import { CalendarDays, Church, Heart, Landmark, UserRound, UsersRound } from 'lucide-react';
-import { StoryArt } from '@/components/brand/StoryArt';
 import { guestKind, type PlanningGuest, type CeremonyKind } from '@/lib/guest-planning/model';
 
 export function GuestAvatar({ guest }: { guest: PlanningGuest }) {
@@ -42,7 +41,39 @@ export function CeremonyBadge({ ceremony }: { ceremony: CeremonyKind }) {
 export function EmptyGuestList() {
   return (
     <div className="rounded-2xl border border-dashed border-gray-700 px-5 py-6 text-center">
-      <StoryArt name="guests" alt="" className="mx-auto mb-3 h-24 w-32 object-contain" />
+      <svg aria-hidden="true" viewBox="0 0 144 104" className="mx-auto mb-3 h-20 w-28" fill="none">
+        <circle cx="72" cy="52" r="48" fill="#8b5cf6" fillOpacity=".08" />
+        <rect
+          x="38"
+          y="14"
+          width="70"
+          height="82"
+          rx="12"
+          fill="#111827"
+          stroke="#a78bfa"
+          strokeWidth="1.5"
+        />
+        <rect x="59" y="8" width="28" height="12" rx="5" fill="#7c3aed" />
+        {[34, 55, 76].map((y, index) => (
+          <g key={y}>
+            <circle cx="53" cy={y} r="5" fill={index === 1 ? '#6ee7b7' : '#c4b5fd'} />
+            <path
+              d={`M65 ${y - 2}h26 M65 ${y + 4}h17`}
+              stroke="#9ca3af"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </g>
+        ))}
+        <circle cx="108" cy="78" r="16" fill="#7c3aed" />
+        <path
+          d="M101 78l5 5 9-10"
+          stroke="white"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
       <h2 className="text-sm font-semibold text-white">Ajoutez vos premiers invités</h2>
       <p className="mx-auto mt-2 max-w-xs text-xs leading-relaxed text-gray-400">
         Une personne, un couple ou une famille. Le téléphone et les cérémonies restent facultatifs.

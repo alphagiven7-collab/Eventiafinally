@@ -86,11 +86,12 @@ function AdminRefine({ children }: { children: React.ReactNode }) {
           list: '/admin/visites',
           meta: { label: 'Clics invitations', icon: <BarChartOutlined /> },
         },
+        { name: 'preparations', list: '/admin/preparations', show: '/admin/preparations/:owner', meta: { label: 'Préparations gratuites', icon: <TeamOutlined /> } },
         {
           name: 'demandes',
           list: '/admin/demandes',
           show: '/admin/demandes/show/:id',
-          meta: { label: 'Demandes clients', icon: <MessageOutlined /> },
+          meta: { label: 'Commandes et demandes', icon: <MessageOutlined /> },
         },
       ]}
       options={{ syncWithLocation: false, warnWhenUnsavedChanges: false }}

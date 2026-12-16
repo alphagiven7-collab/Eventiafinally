@@ -180,7 +180,7 @@ test('server pagination reaches requests beyond the first hundred', async () => 
   assert.equal(body.page, 6);
   const query = f.calls.find((call) => call.table === 'acquisition_planning_overview');
   assert.deepEqual(query.range, [100, 119]);
-  assert.deepEqual(query.filters, [['commercial_status', 'new']]);
+  assert.deepEqual(query.filters, [['preparation_only', false], ['commercial_status', 'new']]);
   assert.deepEqual(query.select[1], { count: 'exact' });
   assert.equal((await f.collection.GET(new Request('https://eventia.test/api/acquisition/requests?page=0'))).status, 400);
   assert.equal((await f.collection.GET(new Request('https://eventia.test/api/acquisition/requests?pageSize=1000'))).status, 400);

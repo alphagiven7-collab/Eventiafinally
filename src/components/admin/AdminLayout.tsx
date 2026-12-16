@@ -49,6 +49,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
   const nav = [
     { href: '/dashboard', label: 'Mariages', icon: CalendarDays },
     { href: '/dashboard/invites', label: 'Invités', icon: Users },
+    { href: '/ma-liste', label: 'Liste gratuite', icon: Users },
     { href: '/profile', label: 'Profil', icon: CircleUser },
   ];
 
@@ -177,7 +178,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
       </div>
 
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-t border-gray-200 dark:border-gray-700">
-        <div className="grid grid-cols-3">
+        <div className="grid grid-cols-4">
           {nav.map((item) => (
             <Link
               key={item.href}

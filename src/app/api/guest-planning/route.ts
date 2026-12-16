@@ -53,7 +53,7 @@ export async function PUT(request: Request) {
   const parsed = payload.safeParse(body);
   if (!parsed.success)
     return NextResponse.json(
-      { error: 'Vérifiez les invités, les dates et les affectations (1 000 foyers maximum).' },
+      { error: 'Vérifiez les invités, les dates et les affectations (1 000 fiches maximum).' },
       { status: 400 },
     );
   const { data, error } = await supabase.rpc('save_guest_plan', {

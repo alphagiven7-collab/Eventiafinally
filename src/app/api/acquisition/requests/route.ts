@@ -68,6 +68,7 @@ export async function GET(request: Request) {
   let query = supabase
     .from('acquisition_planning_overview')
     .select('id, mode, brief, price_version, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional, commercial_status, production_status, payment_status, assigned_to, follow_up_at, submitted_at, full_name, phone, phone_e164, list_invitations, list_people, list_unassigned, list_missing_phones, list_ceremony_counts, list_schedule, effective_schedule, next_ceremony_date, guidance_category', { count: 'exact' });
+  query = query.eq('preparation_only', false);
   if (parsedQuery.data.sort === 'ceremony') query = query.order('next_ceremony_date', { ascending: true, nullsFirst: false });
   query = query.order('submitted_at', { ascending: false }).order('id', { ascending: false }).range(first, first + pageSize - 1);
   if (parsedQuery.data.dates) query = query.eq('has_unknown_dates', true);

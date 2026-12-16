@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef } from 'react';
 import {
   guestKind,
+  ceremonyKinds,
   guestKindLabels,
   ceremonyLabels,
   type GuestPlan,
@@ -119,9 +120,7 @@ export default function GuestEntryForm({
         ))}
       </datalist>
       <details>
-        <summary className="min-h-11 cursor-pointer py-2 text-sm text-violet-200">
-          Ajouter un téléphone (facultatif)
-        </summary>
+        <summary className="min-h-11 cursor-pointer py-2 text-sm text-violet-200">Plus d’options</summary>
         <label className="block text-sm">
           Téléphone (facultatif)
           <input
@@ -132,34 +131,29 @@ export default function GuestEntryForm({
             onChange={(event) => setGuest({ ...guest, phone: event.target.value })}
           />
         </label>
+        <fieldset>
+          <legend className="mb-2 text-sm text-gray-300">
+            Cérémonies (facultatif, plusieurs choix possibles)
+          </legend>
+          {ceremonyKinds.map((ceremony) => (
+            <label className="flex min-h-11 items-center gap-2 text-sm" key={ceremony}>
+              <input
+                type="checkbox"
+                checked={guest.ceremonies.includes(ceremony)}
+                onChange={(event) =>
+                  setGuest({
+                    ...guest,
+                    ceremonies: event.target.checked
+                      ? [...guest.ceremonies, ceremony]
+                      : guest.ceremonies.filter((item) => item !== ceremony),
+                  })
+                }
+              />
+              {ceremonyLabels[ceremony]}
+            </label>
+          ))}
+        </fieldset>
       </details>
-      <fieldset>
-        <legend className="mb-2 text-sm text-gray-300">
-          Convié à quelles cérémonies ? Plusieurs choix possibles.
-        </legend>
-        {!plan.schedule.length && (
-          <p className="text-sm text-gray-400">
-            Vous pourrez choisir les cérémonies depuis « Mes cérémonies » après avoir ajouté ces invités.
-          </p>
-        )}
-        {plan.schedule.map(({ ceremony }) => (
-          <label className="flex min-h-11 items-center gap-2 text-sm" key={ceremony}>
-            <input
-              type="checkbox"
-              checked={guest.ceremonies.includes(ceremony)}
-              onChange={(event) =>
-                setGuest({
-                  ...guest,
-                  ceremonies: event.target.checked
-                    ? [...guest.ceremonies, ceremony]
-                    : guest.ceremonies.filter((item) => item !== ceremony),
-                })
-              }
-            />
-            {ceremonyLabels[ceremony]}
-          </label>
-        ))}
-      </fieldset>
       <button className={`${buttonClass} bg-violet-600`} type="submit">
         Valider la fiche
       </button>{' '}

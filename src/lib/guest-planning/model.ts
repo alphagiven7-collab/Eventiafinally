@@ -46,9 +46,34 @@ export const planningGuestSchema = z
       .refine((items) => new Set(items).size === items.length),
   })
   .strict();
+export const seatingSchema = z
+  .array(
+    z
+      .object({
+        ceremony: z.enum(ceremonyKinds),
+        enabled: z.boolean(),
+        tables: z
+          .array(
+            z
+              .object({
+                id: z.string().uuid(),
+                name: z.string().trim().min(1).max(60),
+                capacity: z.number().int().min(1).max(1000).nullable(),
+              })
+              .strict(),
+          )
+          .max(200),
+        assignments: z
+          .array(z.object({ guestId: z.string().uuid(), tableId: z.string().uuid() }).strict())
+          .max(1000),
+      })
+      .strict(),
+  )
+  .max(3);
 export const guestPlanSchema = z
   .object({
     schedule: weddingScheduleSchema,
+    seating: seatingSchema.optional(),
     guests: z
       .array(planningGuestSchema)
       .max(1000)
@@ -57,6 +82,28 @@ export const guestPlanSchema = z
   .strict()
   .superRefine((plan, context) => {
     const ceremonies = new Set(plan.schedule.map((item) => item.ceremony));
+    const seating = plan.seating || [];
+    if (new Set(seating.map((s) => s.ceremony)).size !== seating.length)
+      context.addIssue({ code: 'custom', message: 'Placement en double.' });
+    for (const section of seating) {
+      if (!ceremonies.has(section.ceremony))
+        context.addIssue({ code: 'custom', message: 'Placement hors cérémonie.' });
+      if (
+        new Set(section.tables.map((t) => t.id)).size !== section.tables.length ||
+        new Set(section.tables.map((t) => planningTableKey(t.name))).size !== section.tables.length
+      )
+        context.addIssue({ code: 'custom', message: 'Table en double.' });
+      if (new Set(section.assignments.map((a) => a.guestId)).size !== section.assignments.length)
+        context.addIssue({ code: 'custom', message: 'Invité placé deux fois.' });
+      for (const assignment of section.assignments) {
+        if (
+          !section.tables.some((t) => t.id === assignment.tableId) ||
+          !plan.guests.some((g) => g.id === assignment.guestId && g.ceremonies.includes(section.ceremony))
+        )
+          context.addIssue({ code: 'custom', message: 'Affectation de table invalide.' });
+      }
+    }
+
     if (plan.guests.some((guest) => guest.ceremonies.some((ceremony) => !ceremonies.has(ceremony)))) {
       context.addIssue({ code: 'custom', message: 'Une affectation vise une cérémonie non sélectionnée.' });
     }
@@ -85,23 +132,24 @@ export function summarizeGuestPlan(plan: GuestPlan) {
 }
 
 export function assignCeremonies(plan: GuestPlan, ids: string[], ceremonies: CeremonyKind[]): GuestPlan {
-  return {
+  return cleanSeating({
     ...plan,
     guests: plan.guests.map((guest) =>
       ids.includes(guest.id) ? { ...guest, ceremonies: [...ceremonies] } : guest,
     ),
-  };
+  });
 }
 
 export function updateSchedule(plan: GuestPlan, schedule: WeddingSchedule): GuestPlan {
   const selected = new Set(schedule.map((item) => item.ceremony));
-  return {
+  return cleanSeating({
+    ...plan,
     schedule,
     guests: plan.guests.map((guest) => ({
       ...guest,
       ceremonies: guest.ceremonies.filter((item) => selected.has(item)),
     })),
-  };
+  });
 }
 
 // Every household is one planned invitation, regardless of how many ceremonies it attends.
@@ -118,6 +166,7 @@ export function guestPlanCsv(plan: GuestPlan): string {
       'Groupe',
       'Téléphone',
       ...ceremonyKinds.map((kind) => ceremonyLabels[kind]),
+      ...ceremonyKinds.map((kind) => `Table · ${ceremonyLabels[kind]}`),
     ],
     ...plan.guests.map((guest) => [
       guest.name,
@@ -125,6 +174,11 @@ export function guestPlanCsv(plan: GuestPlan): string {
       guest.group,
       guest.phone,
       ...ceremonyKinds.map((kind) => (guest.ceremonies.includes(kind) ? 'Oui' : '')),
+      ...ceremonyKinds.map((kind) => {
+        const section = plan.seating?.find((s) => s.ceremony === kind && s.enabled);
+        const assigned = section?.assignments.find((a) => a.guestId === guest.id);
+        return section?.tables.find((t) => t.id === assigned?.tableId)?.name || '';
+      }),
     ]),
   ];
   return '\uFEFF' + rows.map((row) => row.map(cell).join(';')).join('\r\n');
@@ -178,4 +232,42 @@ export function weddingDisplayNames(
     .map((name) => name.trim())
     .filter(Boolean)
     .join(' & ');
+}
+
+export type CeremonySeating = z.infer<typeof seatingSchema>[number];
+export function cleanSeating(plan: GuestPlan): GuestPlan {
+  if (!plan.seating) return plan;
+  return {
+    ...plan,
+    seating: plan.seating
+      .filter((s) => plan.schedule.some((c) => c.ceremony === s.ceremony))
+      .map((s) => ({
+        ...s,
+        assignments: s.assignments.filter(
+          (a) =>
+            s.tables.some((t) => t.id === a.tableId) &&
+            plan.guests.some((g) => g.id === a.guestId && g.ceremonies.includes(s.ceremony)),
+        ),
+      })),
+  };
+}
+export function setCeremonySeating(plan: GuestPlan, section: CeremonySeating): GuestPlan {
+  return cleanSeating({
+    ...plan,
+    seating: [...(plan.seating || []).filter((s) => s.ceremony !== section.ceremony), section],
+  });
+}
+export function tableOccupancy(plan: GuestPlan, section: CeremonySeating, tableId: string): number {
+  return section.assignments
+    .filter((a) => a.tableId === tableId)
+    .reduce((sum, a) => sum + (plan.guests.find((g) => g.id === a.guestId)?.people || 0), 0);
+}
+
+export function planningTableKey(name: string): string {
+  return name
+    .trim()
+    .replace(/^(?:table\s+)+/i, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('fr');
 }

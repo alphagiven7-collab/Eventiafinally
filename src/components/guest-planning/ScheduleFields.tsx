@@ -58,7 +58,7 @@ export default function ScheduleFields({
               {ceremonyLabels[kind]}
             </label>
           ))}
-          <p className="text-xs text-gray-400">Vous pourrez les modifier plus tard.</p>
+
           <button
             type="button"
             className={`${action} w-full bg-violet-600`}
@@ -91,7 +91,7 @@ export default function ScheduleFields({
               className="mt-3 min-h-12 w-full min-w-0 rounded-xl border border-gray-600 bg-gray-900 px-3 text-base text-white [color-scheme:dark]"
             />
           </label>
-          <p className="text-sm text-gray-400">Pas besoin d’avoir toutes les dates pour commencer.</p>
+
           <div className="flex flex-wrap gap-2">
             <button type="button" className={action} onClick={() => setStep(step - 1)}>
               Retour

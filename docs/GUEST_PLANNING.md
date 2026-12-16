@@ -48,3 +48,39 @@ Cette PR n’applique aucune migration distante, ne modifie aucune variable et n
 - L’écran principal montre seulement l’accès au compte, les totaux courts, l’ajout et la recherche. Les filtres famille/cérémonie, les dates, l’affectation groupée et l’export sont secondaires/repliés. Pendant l’ajout, seule la fiche apparaît pour éviter deux tâches simultanées.
 - Les types « Une personne », « Un couple » et « Une famille » sont indépendants du groupe (par exemple « Famille de la mariée »). Le champ groupe suggère les groupes existants et accepte un libellé libre. Une personne compte pour 1, un couple pour 2 ; le nombre est demandé pour une famille. Les anciennes fiches sans `kind` restent lisibles (type déduit du nombre). La validation SQL de 029 accepte ce champ optionnel ; réappliquer la migration mise à jour sur toute base de test qui avait reçu sa version précédente.
 - Le choix multiple des cérémonies précède les dates. Une seule date est présentée à la fois ; la réponse « Date pas encore fixée » est conservée comme valeur inconnue. La préparation d’invitation demande séparément le prénom de la mariée et du marié, avec aperçu et inversion d’ordre, puis les lieux/horaires d’une seule cérémonie à la fois. Les deux champs sont conservés dans le brief serveur et exclus des brouillons de navigateur ; `displayNames` est dérivé côté serveur pour compatibilité. Une ancienne saisie `displayNames` n’est pas arbitrairement découpée en deux prénoms.
+
+## Révision : tables facultatives, suivi distinct et import contrôlé
+
+### Interface et accès
+
+Le bandeau de compte est remplacé par une ligne « Sauvegarder / Se connecter ». Suppression de « Avançons à votre rythme », « Gardez votre liste à portée de main », « Tout commence par un prénom », des formulations répétées « à votre rythme / quand vous le souhaitez » et de la carte principale des cérémonies. Téléphone et cases des cérémonies sont facultatifs dans « Plus d’options » de chaque invité ; choisir une nouvelle cérémonie l’ajoute à la préparation avec date inconnue. Les dates globales restent accessibles dans les options secondaires de la liste.
+
+Deux vues : **Invités** et **Tables**. Chaque cérémonie dispose d’un placement désactivé par défaut. Activer le placement permet de créer des tables nommées (capacité facultative), de changer la table d’un invité et de voir « Sans table ». Désactiver masque les tables sans les supprimer ; supprimer une table conserve les invités. Une même fiche couple/famille reste ensemble à une table : pour séparer ses membres, créer des fiches distinctes. Les dépassements de capacité sont affichés pendant la préparation et refusés à l’import.
+
+Même compte, outils distincts. Inscription/connexion depuis l’accueil : destinations existantes inchangées. Depuis la liste : les pages existantes conservent le retour `/ma-liste`. Le tableau de bord existant possède un accès « Liste gratuite » dans sa navigation ; ses invités ne sont ni copiés ni déplacés en ouvrant cet accès. La page d’envoi existante n’est pas remplacée. Une liste gratuite ne donne aucun droit supplémentaire d’envoi ; les limites d’essai déjà existantes ne sont pas modifiées.
+
+### Migrations à appliquer dans l’ordre
+
+Après les migrations existantes : **029 puis 030_guest_planning_tables_import.sql**. La migration 030 remplace la validation du document pour accepter le placement facultatif, ajoute le suivi administratif, l’historique et les correspondances d’import. Elle est réapplicable. Ne pas rejouer 029 après 030 seule : rejouer ensuite 030 pour rétablir la validation étendue.
+
+### Administration
+
+Rubrique `/admin/preparations` réservée aux super-administrateurs : listes enregistrées, recherche globale nom/email/téléphone, filtres d’accompagnement, dates inconnues, demandes d’aide, relances dues. Détail : Résumé, Invités (données privées), Cérémonies et tables, Suivi, Import vers invitation. Responsable, note interne et prochaine relance sont distincts des réponses client. Les actions sont historisées.
+
+« Créer une commande à partir de cette préparation » demande la confirmation de la demande de contact du client et ses coordonnées. Cette action rattache ou crée un dossier commercial **en discussion**, sans paiement ni activation de droits. Une préparation liée reste traçable ; elle est exclue de la liste des commandes/demandes tant que cette confirmation commerciale n’a pas eu lieu, sauf si la demande est déjà acceptée ou comporte un paiement enregistré : les commandes existantes restent visibles. Une évaluation anonyme sans liste enregistrée reste consultable dans les demandes existantes.
+
+L’acceptation et le paiement continuent d’être enregistrés dans le suivi commercial existant, et les droits de l’invitation dans l’administration existante des mariages. L’import ne change **jamais** ces statuts ou plafonds lui-même.
+
+### Import vers l’interface d’envoi
+
+- Un super-administrateur choisit une cérémonie et une invitation cible du **même propriétaire**. Commande acceptée, acompte ou solde reçu, invitation débloquée au-delà du forfait d’essai et non bloquée sont vérifiés côté base, pas seulement dans l’interface.
+- Une invitation cible par cérémonie ; une cérémonie déjà importée ne peut être remappée silencieusement. Les autres cérémonies sont importées vers leurs propres invitations. Les totaux financiers ne sont pas multipliés automatiquement : valider le devis séparément.
+- Aperçu obligatoire dans l’interface : nouveaux invités, personnes, tables, déjà transférés, limite de l’événement. Confirmation explicite puis transaction atomique. La version de la préparation, la capacité autorisée et les collisions de tables sont revérifiées au moment de l’écriture.
+- Seuls les invités conviés à la cérémonie sont importés. Les tables ne le sont que si le placement est activé. Une table sans capacité reçoit le nombre de places de cet import ; le récapitulatif l’annonce. Le nom, le téléphone, le groupe, le nombre de personnes et la table sont copiés ; les liens personnels sont créés uniquement pour les invités nouvellement importés dans l’événement autorisé.
+- Les invités existants ne sont pas écrasés. Même nom qu’une fiche existante non issue de cet import : arrêt pour vérification, sans fusion automatique. Même table avec capacité incompatible ou capacité dépassée : arrêt, aucune écriture partielle.
+- Chaque fiche source est suivie par identifiant stable ; répéter l’import ajoute seulement les nouvelles fiches. Une fiche importée puis supprimée côté envoi n’est pas recréée silencieusement. Les modifications faites côté envoi restent intactes. Renommer/supprimer une fiche de préparation ne modifie pas la cible. Aucune synchronisation automatique.
+- La préparation est conservée. Les journaux enregistrent acteur, date, cérémonie, invitation, version et quantités ; pas de copie des téléphones dans le journal d’import.
+
+### Validation requise avant Production
+
+Les tests SQL locaux couvrent validation, droits, création de commande sans paiement, aperçu sans écriture, import répété, suppression côté cible, conservation des modifications, collisions et rollback. Les API sont testées sans compte hébergé. Les parcours authentifiés de sauvegarde, suivi et import sur Supabase doivent encore être essayés sur base de test avec deux comptes clients et un super-administrateur, avant accord de mise en Production.

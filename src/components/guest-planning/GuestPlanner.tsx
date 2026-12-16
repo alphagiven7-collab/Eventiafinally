@@ -4,10 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/providers/auth-provider';
 import ScheduleFields from './ScheduleFields';
+import TablePlanner from './TablePlanner';
 import GuestEntryForm from './GuestEntryForm';
 import {
   assignCeremonies,
+  cleanSeating,
   ceremonyLabels,
+  ceremonyKinds,
   emptyGuestPlan,
   guestPlanCsv,
   guestPlanSchema,
@@ -44,10 +47,10 @@ export default function GuestPlanner() {
   const [linkedRequest, setLinkedRequest] = useState<string | null>(null);
   const [requestKey, setRequestKey] = useState<string>();
   const [guest, setGuest] = useState<PlanningGuest | null>(null);
+  const [view, setView] = useState<'guests' | 'tables'>('guests');
   const [scheduleExpanded, setScheduleExpanded] = useState(false);
   const [search, setSearch] = useState('');
   const [batchMode, setBatchMode] = useState(false);
-  const accountRef = useRef<HTMLElement>(null);
   const [filter, setFilter] = useState('all');
   const [groupFilter, setGroupFilter] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
@@ -156,7 +159,7 @@ export default function GuestPlanner() {
   }, [dirty]);
 
   const change = (next: GuestPlan) => {
-    setPlan(next);
+    setPlan(cleanSeating(next));
     setDirty(true);
     setMessage('');
   };
@@ -225,7 +228,16 @@ export default function GuestPlanner() {
   };
   const submitGuest = () => {
     if (!guest) return;
-    const next = { ...plan, guests: [...plan.guests.filter((item) => item.id !== guest.id), guest] };
+    const next = cleanSeating({
+      ...plan,
+      schedule: [
+        ...plan.schedule,
+        ...guest.ceremonies
+          .filter((c) => !plan.schedule.some((s) => s.ceremony === c))
+          .map((ceremony) => ({ ceremony, date: null })),
+      ],
+      guests: [...plan.guests.filter((item) => item.id !== guest.id), guest],
+    });
     const parsed = guestPlanSchema.safeParse(next);
     if (!parsed.success) {
       setError(
@@ -261,72 +273,66 @@ export default function GuestPlanner() {
     <fieldset disabled={saving} className="min-w-0 space-y-5">
       {!guest && (
         <>
-          <section
+          <div
             aria-label="Mon compte et ma sauvegarde"
-            ref={accountRef}
-            className="rounded-2xl border border-gray-700 bg-gray-900/60 p-4"
+            className="flex flex-wrap items-center justify-between gap-2 text-sm"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-bold">
-                  {user ? 'Mon espace invités' : 'Gardez votre liste à portée de main'}
-                </h2>
-                <p className="mt-1 text-xs text-gray-400">
-                  {user
-                    ? dirty
-                      ? 'Modifications à enregistrer'
-                      : version
-                        ? 'Liste enregistrée dans votre compte'
-                        : 'Votre compte est connecté'
-                    : 'Commencez librement. Un compte gratuit permet de retrouver votre liste.'}
-                </p>
-              </div>
+            <span className="text-xs text-gray-400">
+              {user
+                ? dirty
+                  ? 'Modifications non enregistrées'
+                  : version
+                    ? 'Liste enregistrée'
+                    : 'Connecté'
+                : 'Sans compte : liste non sauvegardée'}
+            </span>
+            <div className="flex gap-3">
               <button
-                className={buttonClass}
+                className="min-h-11 text-violet-200 underline"
                 onClick={() => (user ? void save() : setAuthPrompt(!authPrompt))}
               >
-                {saving ? 'Enregistrement…' : user ? 'Enregistrer ma liste' : 'Créer mon espace gratuit'}
+                {saving ? 'Enregistrement…' : 'Sauvegarder'}
               </button>
+              {!user && (
+                <button
+                  className="min-h-11 text-violet-200 underline"
+                  onClick={() => setAuthPrompt(!authPrompt)}
+                >
+                  Se connecter
+                </button>
+              )}
             </div>
-            {!user && !authPrompt && (
-              <button
-                className="mt-2 min-h-11 text-sm text-violet-200 underline underline-offset-4"
-                onClick={() => setAuthPrompt(true)}
-              >
-                J’ai déjà un compte
-              </button>
-            )}
-            {authPrompt && !user && (
-              <div
-                className="mt-4 space-y-3 border-t border-gray-700 pt-4"
-                aria-label="Sauvegarder ma liste privée"
-              >
-                <h3 className="font-bold">Retrouvez votre liste après connexion</h3>
-                <p className="text-sm text-gray-300">
-                  En continuant, vous acceptez de garder votre brouillon dans cet onglet pendant une heure, le
-                  temps de créer votre accès ou de vous connecter. Après connexion, confirmez la sauvegarde.
-                </p>
-                <div className="flex flex-col gap-2">
-                  <button
-                    className={`${buttonClass} bg-violet-600`}
-                    onClick={() => continueAuth('/auth/register')}
-                  >
-                    Créer mon compte gratuit
-                  </button>
-                  <button className={buttonClass} onClick={() => continueAuth('/auth/login')}>
-                    Me connecter
-                  </button>
-                  <button className="min-h-11 text-sm text-gray-300" onClick={() => setAuthPrompt(false)}>
-                    Continuer sans compte
-                  </button>
-                </div>
-                <p className="text-xs text-gray-400">
-                  Sur un appareil partagé, fermez l’onglet après utilisation. Sans sauvegarde, la liste est
-                  perdue en quittant la page.
-                </p>
+          </div>
+          {authPrompt && !user && (
+            <div
+              className="mt-4 space-y-3 border-t border-gray-700 pt-4"
+              aria-label="Sauvegarder ma liste privée"
+            >
+              <h3 className="font-bold">Retrouvez votre liste après connexion</h3>
+              <p className="text-sm text-gray-300">
+                En continuant, vous acceptez de garder votre brouillon dans cet onglet pendant une heure, le
+                temps de créer votre accès ou de vous connecter. Après connexion, confirmez la sauvegarde.
+              </p>
+              <div className="flex flex-col gap-2">
+                <button
+                  className={`${buttonClass} bg-violet-600`}
+                  onClick={() => continueAuth('/auth/register')}
+                >
+                  Créer mon compte gratuit
+                </button>
+                <button className={buttonClass} onClick={() => continueAuth('/auth/login')}>
+                  Me connecter
+                </button>
+                <button className="min-h-11 text-sm text-gray-300" onClick={() => setAuthPrompt(false)}>
+                  Continuer sans compte
+                </button>
               </div>
-            )}
-          </section>
+              <p className="text-xs text-gray-400">
+                Sur un appareil partagé, fermez l’onglet après utilisation. Sans sauvegarde, la liste est
+                perdue en quittant la page.
+              </p>
+            </div>
+          )}
           {pendingDraft && (
             <section className="space-y-3 rounded-xl border border-amber-400/40 p-4">
               <p>Votre brouillon est prêt. Il n’a pas remplacé votre liste enregistrée.</p>
@@ -395,259 +401,304 @@ export default function GuestPlanner() {
         />
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-gray-300">
-              <strong className="text-white">{summary.people}</strong> personnes ·{' '}
-              <strong className="text-white">{summary.invitations}</strong> invitations prévues
-            </p>
-            <button
-              className={`${buttonClass} bg-violet-600`}
-              onClick={() => {
-                setGuest(newGuest());
-                setError('');
-              }}
-            >
-              Ajouter des invités
-            </button>
-          </div>
-          <label className="block text-sm">
-            <span className="sr-only">Rechercher un invité ou une famille</span>
-            <input
-              type="search"
-              placeholder="Rechercher un invité, une famille…"
-              className={inputClass}
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setSelected([]);
-              }}
-            />
-          </label>
-          <details className="rounded-xl border border-gray-800 px-4">
-            <summary className="min-h-12 cursor-pointer py-3 text-sm text-violet-200">
-              Filtrer par cérémonie ou famille
-            </summary>
-            <div className="grid gap-3 pb-4 sm:grid-cols-2">
-              <label className="block text-sm">
-                Cérémonie
-                <select
-                  className={inputClass}
-                  value={filter}
-                  onChange={(event) => {
-                    setFilter(event.target.value);
-                    setSelected([]);
-                  }}
-                >
-                  <option value="all">Toutes les cérémonies</option>
-                  <option value="unassigned">Cérémonie à préciser</option>
-                  {plan.schedule.map(({ ceremony }) => (
-                    <option key={ceremony} value={ceremony}>
-                      {ceremonyLabels[ceremony]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-sm">
-                Famille ou groupe
-                <select
-                  className={inputClass}
-                  value={groupFilter}
-                  onChange={(event) => {
-                    setGroupFilter(event.target.value);
-                    setSelected([]);
-                  }}
-                >
-                  <option value="">Toutes les familles et groupes</option>
-                  {groups.map((group) => (
-                    <option key={group} value={group}>
-                      {group}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          </details>
-          <div className="flex flex-wrap gap-4 text-sm">
-            <button
-              className="min-h-11 text-violet-200 underline underline-offset-4"
-              onClick={() => setScheduleExpanded(!scheduleExpanded)}
-            >
-              Mes cérémonies
-            </button>
-            <button
-              className="min-h-11 text-violet-200 underline underline-offset-4"
-              onClick={() => {
-                setBatchMode(!batchMode);
-                setSelected([]);
-                setBulk([]);
-              }}
-            >
-              {batchMode ? 'Terminer la sélection' : 'Organiser plusieurs invités'}
-            </button>
-          </div>
-          {scheduleExpanded && (
-            <section className="rounded-2xl border border-gray-700 p-4" aria-label="Mes cérémonies">
-              <h2 className="mb-4 font-bold">Mes cérémonies</h2>
-              <ScheduleFields
-                value={plan.schedule}
-                onComplete={() => setScheduleExpanded(false)}
-                onChange={(schedule) => {
-                  const removed = plan.schedule.some(
-                    (item) => !schedule.some((entry) => entry.ceremony === item.ceremony),
-                  );
-                  if (
-                    removed &&
-                    plan.guests.length &&
-                    !window.confirm(
-                      'Retirer cette cérémonie désaffectera les invités concernés, sans supprimer leurs fiches. Continuer ?',
-                    )
-                  )
-                    return;
-                  change(updateSchedule(plan, schedule));
-                  setFilter('all');
-                  setSelected([]);
-                  setBulk([]);
-                }}
-              />
-            </section>
-          )}
-          {batchMode && (
-            <section
-              className="space-y-3 rounded-xl border border-violet-800 p-4"
-              aria-label="Affectation groupée"
-            >
-              <p className="text-sm text-gray-300">
-                Sélectionnez les fiches à répartir. Une personne peut participer à plusieurs cérémonies.
-              </p>
-              <label className="flex min-h-11 items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={
-                    visibleGuests.length > 0 && visibleGuests.every((item) => selected.includes(item.id))
-                  }
-                  onChange={(event) =>
-                    setSelected(event.target.checked ? visibleGuests.map((item) => item.id) : [])
-                  }
-                />
-                Sélectionner les invités affichés
-              </label>
-              {selected.length > 0 && (
-                <fieldset>
-                  <legend className="text-sm">
-                    {selected.length} fiche(s) : remplacer les cérémonies par
-                  </legend>
-                  {plan.schedule.map(({ ceremony }) => (
-                    <label key={ceremony} className="flex min-h-11 items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={bulk.includes(ceremony)}
-                        onChange={(event) =>
-                          setBulk(
-                            event.target.checked
-                              ? [...bulk, ceremony]
-                              : bulk.filter((entry) => entry !== ceremony),
-                          )
-                        }
-                      />
-                      {ceremonyLabels[ceremony]}
-                    </label>
-                  ))}
-                  <button
-                    className={buttonClass}
-                    onClick={() => {
-                      change(assignCeremonies(plan, selected, bulk));
-                      setSelected([]);
-                      setBulk([]);
-                    }}
-                  >
-                    Appliquer aux invités sélectionnés
-                  </button>
-                </fieldset>
-              )}
-            </section>
-          )}
-          <section className="space-y-3" aria-label="Ma liste d’invités">
-            {!plan.guests.length && (
-              <div className="rounded-2xl border border-dashed border-gray-700 px-5 py-7 text-center">
-                <p className="font-semibold">Tout commence par un prénom</p>
-                <p className="mt-2 text-sm text-gray-400">
-                  Ajoutez une personne, un couple ou une famille. Vous compléterez le reste à votre rythme.
-                </p>
-              </div>
-            )}
-            {plan.guests.length > 0 && !visibleGuests.length && (
-              <p className="py-5 text-sm text-gray-300">
-                Aucun invité ne correspond à ces filtres.{' '}
-                <button
-                  type="button"
-                  className="min-h-11 px-2 text-violet-200 underline"
-                  onClick={() => {
-                    setSearch('');
-                    setFilter('all');
-                    setGroupFilter('');
-                  }}
-                >
-                  Réinitialiser les filtres
-                </button>
-              </p>
-            )}
-            {visibleGuests.map((item) => (
-              <article key={item.id} className="rounded-2xl border border-gray-800 bg-gray-900/40 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    {batchMode ? (
-                      <label className="flex min-h-11 items-center gap-3 break-words font-semibold">
-                        <input
-                          type="checkbox"
-                          checked={selected.includes(item.id)}
-                          onChange={(event) =>
-                            setSelected(
-                              event.target.checked
-                                ? [...selected, item.id]
-                                : selected.filter((id) => id !== item.id),
-                            )
-                          }
-                        />
-                        {item.name}
-                      </label>
-                    ) : (
-                      <h3 className="break-words font-semibold">{item.name}</h3>
-                    )}
-                    <p className="mt-1 text-sm text-gray-400">
-                      {item.people} {item.people === 1 ? 'personne' : 'personnes'}
-                      {item.group ? ` · ${item.group}` : ''}
-                    </p>
-                  </div>
-                  <button
-                    className="min-h-11 shrink-0 px-2 text-sm text-violet-200"
-                    onClick={() => setGuest({ ...item })}
-                    aria-label={`Modifier ${item.name}`}
-                  >
-                    Modifier
-                  </button>
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-violet-200">
-                  {item.ceremonies.map((kind) => ceremonyLabels[kind]).join(' · ') || 'Cérémonies à préciser'}
-                </p>
-                <details className="mt-2">
-                  <summary className="min-h-11 cursor-pointer py-3 text-xs text-gray-400">
-                    Plus d’options
-                  </summary>
-                  <button
-                    className="min-h-11 text-sm text-rose-200"
-                    onClick={() => {
-                      if (window.confirm(`Retirer ${item.name} de votre liste ?`)) {
-                        change({ ...plan, guests: plan.guests.filter((entry) => entry.id !== item.id) });
-                        setSelected(selected.filter((id) => id !== item.id));
-                      }
-                    }}
-                  >
-                    Retirer de la liste
-                  </button>
-                </details>
-              </article>
+          <nav aria-label="Vue de la liste" className="flex gap-2">
+            {(['guests', 'tables'] as const).map((tab) => (
+              <button
+                key={tab}
+                className={`${buttonClass} ${view === tab ? 'bg-violet-600' : ''}`}
+                onClick={() => setView(tab)}
+              >
+                {tab === 'guests' ? 'Invités' : 'Tables'}
+              </button>
             ))}
-          </section>
+          </nav>
+          {view === 'tables' ? (
+            <TablePlanner plan={plan} onChange={change} />
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-gray-300">
+                  <strong className="text-white">{summary.people}</strong> personnes ·{' '}
+                  <strong className="text-white">{summary.invitations}</strong> invitations prévues
+                </p>
+                <button
+                  className={`${buttonClass} bg-violet-600`}
+                  onClick={() => {
+                    setGuest(newGuest());
+                    setError('');
+                  }}
+                >
+                  Ajouter des invités
+                </button>
+              </div>
+              <label className="block text-sm">
+                <span className="sr-only">Rechercher un invité ou une famille</span>
+                <input
+                  type="search"
+                  placeholder="Rechercher un invité, une famille…"
+                  className={inputClass}
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setSelected([]);
+                  }}
+                />
+              </label>
+              <details className="rounded-xl border border-gray-800 px-4">
+                <summary className="min-h-12 cursor-pointer py-3 text-sm text-violet-200">
+                  Filtrer par cérémonie ou famille
+                </summary>
+                <div className="grid gap-3 pb-4 sm:grid-cols-2">
+                  <label className="block text-sm">
+                    Cérémonie
+                    <select
+                      className={inputClass}
+                      value={filter}
+                      onChange={(event) => {
+                        setFilter(event.target.value);
+                        setSelected([]);
+                      }}
+                    >
+                      <option value="all">Toutes les cérémonies</option>
+                      <option value="unassigned">Cérémonie à préciser</option>
+                      {plan.schedule.map(({ ceremony }) => (
+                        <option key={ceremony} value={ceremony}>
+                          {ceremonyLabels[ceremony]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-sm">
+                    Famille ou groupe
+                    <select
+                      className={inputClass}
+                      value={groupFilter}
+                      onChange={(event) => {
+                        setGroupFilter(event.target.value);
+                        setSelected([]);
+                      }}
+                    >
+                      <option value="">Toutes les familles et groupes</option>
+                      {groups.map((group) => (
+                        <option key={group} value={group}>
+                          {group}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </details>
+              <div className="flex flex-wrap gap-4 text-sm">
+                <button
+                  className="min-h-11 text-violet-200 underline underline-offset-4"
+                  onClick={() => {
+                    setBatchMode(!batchMode);
+                    setSelected([]);
+                    setBulk([]);
+                  }}
+                >
+                  {batchMode ? 'Terminer la sélection' : 'Organiser plusieurs invités'}
+                </button>
+              </div>
+              <details>
+                <summary className="min-h-11 cursor-pointer py-3 text-sm text-gray-400">
+                  Plus d’options de la liste
+                </summary>
+                <button className={buttonClass} onClick={() => setScheduleExpanded(!scheduleExpanded)}>
+                  Cérémonies et dates (facultatif)
+                </button>
+                {scheduleExpanded && (
+                  <section className="rounded-2xl border border-gray-700 p-4" aria-label="Mes cérémonies">
+                    <h2 className="mb-4 font-bold">Mes cérémonies</h2>
+                    <ScheduleFields
+                      value={plan.schedule}
+                      onComplete={() => setScheduleExpanded(false)}
+                      onChange={(schedule) => {
+                        const removed = plan.schedule.some(
+                          (item) => !schedule.some((entry) => entry.ceremony === item.ceremony),
+                        );
+                        if (
+                          removed &&
+                          plan.guests.length &&
+                          !window.confirm(
+                            'Retirer cette cérémonie supprimera ses tables et affectations, sans supprimer les invités. Pour conserver le placement, désactivez-le plutôt dans Tables. Continuer ?',
+                          )
+                        )
+                          return;
+                        change(updateSchedule(plan, schedule));
+                        setFilter('all');
+                        setSelected([]);
+                        setBulk([]);
+                      }}
+                    />
+                  </section>
+                )}
+              </details>
+              {batchMode && (
+                <section
+                  className="space-y-3 rounded-xl border border-violet-800 p-4"
+                  aria-label="Affectation groupée"
+                >
+                  <p className="text-sm text-gray-300">
+                    Sélectionnez les fiches à répartir. Une personne peut participer à plusieurs cérémonies.
+                  </p>
+                  <label className="flex min-h-11 items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={
+                        visibleGuests.length > 0 && visibleGuests.every((item) => selected.includes(item.id))
+                      }
+                      onChange={(event) =>
+                        setSelected(event.target.checked ? visibleGuests.map((item) => item.id) : [])
+                      }
+                    />
+                    Sélectionner les invités affichés
+                  </label>
+                  {selected.length > 0 && (
+                    <fieldset>
+                      <legend className="text-sm">
+                        {selected.length} fiche(s) : remplacer les cérémonies par
+                      </legend>
+                      {plan.schedule.map(({ ceremony }) => (
+                        <label key={ceremony} className="flex min-h-11 items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={bulk.includes(ceremony)}
+                            onChange={(event) =>
+                              setBulk(
+                                event.target.checked
+                                  ? [...bulk, ceremony]
+                                  : bulk.filter((entry) => entry !== ceremony),
+                              )
+                            }
+                          />
+                          {ceremonyLabels[ceremony]}
+                        </label>
+                      ))}
+                      <button
+                        className={buttonClass}
+                        onClick={() => {
+                          change(assignCeremonies(plan, selected, bulk));
+                          setSelected([]);
+                          setBulk([]);
+                        }}
+                      >
+                        Appliquer aux invités sélectionnés
+                      </button>
+                    </fieldset>
+                  )}
+                </section>
+              )}
+              <section className="space-y-3" aria-label="Ma liste d’invités">
+                {!plan.guests.length && (
+                  <div className="rounded-2xl border border-dashed border-gray-700 px-5 py-7 text-center">
+                    <p className="text-sm text-gray-400">Aucun invité. Utilisez « Ajouter des invités ».</p>
+                  </div>
+                )}
+                {plan.guests.length > 0 && !visibleGuests.length && (
+                  <p className="py-5 text-sm text-gray-300">
+                    Aucun invité ne correspond à ces filtres.{' '}
+                    <button
+                      type="button"
+                      className="min-h-11 px-2 text-violet-200 underline"
+                      onClick={() => {
+                        setSearch('');
+                        setFilter('all');
+                        setGroupFilter('');
+                      }}
+                    >
+                      Réinitialiser les filtres
+                    </button>
+                  </p>
+                )}
+                {visibleGuests.map((item) => (
+                  <article key={item.id} className="rounded-2xl border border-gray-800 bg-gray-900/40 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        {batchMode ? (
+                          <label className="flex min-h-11 items-center gap-3 break-words font-semibold">
+                            <input
+                              type="checkbox"
+                              checked={selected.includes(item.id)}
+                              onChange={(event) =>
+                                setSelected(
+                                  event.target.checked
+                                    ? [...selected, item.id]
+                                    : selected.filter((id) => id !== item.id),
+                                )
+                              }
+                            />
+                            {item.name}
+                          </label>
+                        ) : (
+                          <h3 className="break-words font-semibold">{item.name}</h3>
+                        )}
+                        <p className="mt-1 text-sm text-gray-400">
+                          {item.people} {item.people === 1 ? 'personne' : 'personnes'}
+                          {item.group ? ` · ${item.group}` : ''}
+                        </p>
+                      </div>
+                      <button
+                        className="min-h-11 shrink-0 px-2 text-sm text-violet-200"
+                        onClick={() => setGuest({ ...item })}
+                        aria-label={`Modifier ${item.name}`}
+                      >
+                        Modifier
+                      </button>
+                    </div>
+                    {item.ceremonies.length > 0 && (
+                      <p className="mt-2 text-xs leading-relaxed text-violet-200">
+                        {item.ceremonies.map((kind) => ceremonyLabels[kind]).join(' · ')}
+                      </p>
+                    )}
+                    <details className="mt-2">
+                      <summary className="min-h-11 cursor-pointer py-3 text-xs text-gray-400">
+                        Plus d’options
+                      </summary>
+                      <fieldset className="py-2">
+                        <legend className="text-xs text-gray-400">Cérémonies (facultatif)</legend>
+                        {ceremonyKinds.map((ceremony) => (
+                          <label key={ceremony} className="flex min-h-11 items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={item.ceremonies.includes(ceremony)}
+                              onChange={(e) => {
+                                const ceremonies = e.target.checked
+                                  ? [...item.ceremonies, ceremony]
+                                  : item.ceremonies.filter((c) => c !== ceremony);
+                                change({
+                                  ...plan,
+                                  schedule:
+                                    e.target.checked && !plan.schedule.some((s) => s.ceremony === ceremony)
+                                      ? [...plan.schedule, { ceremony, date: null }]
+                                      : plan.schedule,
+                                  guests: plan.guests.map((g) =>
+                                    g.id === item.id ? { ...g, ceremonies } : g,
+                                  ),
+                                });
+                              }}
+                            />
+                            {ceremonyLabels[ceremony]}
+                          </label>
+                        ))}
+                      </fieldset>
+                      <button
+                        className="min-h-11 text-sm text-rose-200"
+                        onClick={() => {
+                          if (window.confirm(`Retirer ${item.name} de votre liste ?`)) {
+                            change({ ...plan, guests: plan.guests.filter((entry) => entry.id !== item.id) });
+                            setSelected(selected.filter((id) => id !== item.id));
+                          }
+                        }}
+                      >
+                        Retirer de la liste
+                      </button>
+                    </details>
+                  </article>
+                ))}
+              </section>
+            </>
+          )}
           <details className="rounded-xl border border-gray-800 p-4">
             <summary className="min-h-11 cursor-pointer py-2 text-sm text-violet-200">
               Résumé et export
@@ -684,8 +735,7 @@ export default function GuestPlanner() {
               Et pour préparer mes invitations ?
             </summary>
             <p className="mt-2 text-sm text-gray-400">
-              Quand vous le souhaitez, faites le point avec l’équipe. L’organisation de votre liste reste
-              gratuite.
+              Demandez une estimation pour créer vos invitations. Aucun envoi depuis cette liste.
             </p>
             <Link
               className={`${buttonClass} mt-3`}

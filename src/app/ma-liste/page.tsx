@@ -19,13 +19,7 @@ export default function GuestPlanningPage() {
       </header>
       <main className="mx-auto max-w-2xl space-y-5 px-5 py-7">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-violet-300">
-            Avançons à votre rythme
-          </p>
           <h1 className="mt-2 text-2xl font-extrabold">Ma liste d’invités</h1>
-          <p className="mt-2 text-sm text-gray-300">
-            Une seule liste, plusieurs cérémonies, chaque invité à sa place.
-          </p>
         </div>
         <GuestPlanner />
       </main>

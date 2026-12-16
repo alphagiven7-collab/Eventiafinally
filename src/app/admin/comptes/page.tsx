@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import ResponsiveRecords from '@/components/admin/ResponsiveRecords';
 import { App, Avatar, Card, Input, Segmented, Select, Table, Tag, Typography } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { createClient } from '@/lib/supabase/client';
@@ -29,12 +30,18 @@ export default function AccountsPage() {
     if (!isSupabaseReady()) return;
     const supabase = createClient();
     const [accountResult, eventResult] = await Promise.all([
-      supabase.from('users').select('id, email, full_name, phone, role, created_at').order('created_at', { ascending: false }),
+      supabase
+        .from('users')
+        .select('id, email, full_name, phone, role, created_at')
+        .order('created_at', { ascending: false }),
       supabase.from('events').select('user_id'),
     ]);
     let rows = accountResult.data as Account[] | null;
     if (accountResult.error) {
-      const fallback = await supabase.from('users').select('id, email, full_name, role, created_at').order('created_at', { ascending: false });
+      const fallback = await supabase
+        .from('users')
+        .select('id, email, full_name, role, created_at')
+        .order('created_at', { ascending: false });
       rows = fallback.data as Account[] | null;
     }
     const counts: Record<string, number> = {};
@@ -62,14 +69,19 @@ export default function AccountsPage() {
       return;
     }
     message.success('Rôle enregistré.');
-    setAccounts((current) => current.map((account) => account.id === id ? { ...account, role: next } : account));
+    setAccounts((current) =>
+      current.map((account) => (account.id === id ? { ...account, role: next } : account)),
+    );
   };
 
-  const counts = useMemo(() => ({
-    tous: accounts.length,
-    organizer: accounts.filter((a) => a.role !== 'super_admin').length,
-    super_admin: accounts.filter((a) => a.role === 'super_admin').length,
-  }), [accounts]);
+  const counts = useMemo(
+    () => ({
+      tous: accounts.length,
+      organizer: accounts.filter((a) => a.role !== 'super_admin').length,
+      super_admin: accounts.filter((a) => a.role === 'super_admin').length,
+    }),
+    [accounts],
+  );
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -78,29 +90,53 @@ export default function AccountsPage() {
       if (role === 'super_admin' && !isAdmin) return false;
       if (role === 'organizer' && isAdmin) return false;
       if (!query) return true;
-      return [account.full_name, account.email, account.phone].some((value) => (value || '').toLowerCase().includes(query));
+      return [account.full_name, account.email, account.phone].some((value) =>
+        (value || '').toLowerCase().includes(query),
+      );
     });
   }, [accounts, search, role]);
 
   return (
-    <div style={{ display: 'grid', gap: 20, maxWidth: 1100 }}>
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0,1fr)',
+        minWidth: 0,
+        width: '100%',
+        gap: 20,
+        maxWidth: 1100,
+      }}
+    >
       <div>
-        <Typography.Title level={3} style={{ margin: 0 }}>Comptes</Typography.Title>
+        <Typography.Title level={3} style={{ margin: 0 }}>
+          Comptes
+        </Typography.Title>
         <Typography.Text type="secondary">
-          {accounts.length} compte{accounts.length > 1 ? 's' : ''} · {counts.super_admin} administrateur{counts.super_admin > 1 ? 's' : ''}
+          {accounts.length} compte{accounts.length > 1 ? 's' : ''} · {counts.super_admin} administrateur
+          {counts.super_admin > 1 ? 's' : ''}
         </Typography.Text>
       </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', justifyContent: 'space-between' }}>
-        <Segmented<RoleFilter>
-          value={role}
-          onChange={setRole}
-          options={[
-            { value: 'tous', label: `Tous · ${counts.tous}` },
-            { value: 'organizer', label: `Organisateurs · ${counts.organizer}` },
-            { value: 'super_admin', label: `Admins · ${counts.super_admin}` },
-          ]}
-        />
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 16,
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <div style={{ maxWidth: '100%', minWidth: 0, overflowX: 'auto', flexBasis: '100%' }}>
+          <Segmented<RoleFilter>
+            value={role}
+            onChange={setRole}
+            options={[
+              { value: 'tous', label: `Tous · ${counts.tous}` },
+              { value: 'organizer', label: `Organisateurs · ${counts.organizer}` },
+              { value: 'super_admin', label: `Admins · ${counts.super_admin}` },
+            ]}
+          />
+        </div>
         <Input
           allowClear
           prefix={<SearchOutlined />}
@@ -112,65 +148,123 @@ export default function AccountsPage() {
       </div>
 
       <Card styles={{ body: { padding: 0 } }} style={{ borderRadius: 16, overflow: 'hidden' }}>
-        <Table<Account>
-          rowKey="id"
+        <ResponsiveRecords
+          items={filtered}
+          rowKey={(a) => a.id}
           loading={loading}
-          dataSource={filtered}
-          pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
-          scroll={{ x: 720 }}
-          locale={{ emptyText: 'Aucun compte.' }}
-          columns={[
-            {
-              title: 'Compte',
-              key: 'account',
-              render: (_, account) => (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 220 }}>
-                  <Avatar style={{ background: account.role === 'super_admin' ? '#7c3aed' : '#2563eb', flexShrink: 0 }}>
-                    {(account.full_name || account.email || '?').charAt(0).toUpperCase()}
-                  </Avatar>
-                  <div style={{ display: 'grid', gap: 2, minWidth: 0 }}>
-                    <Typography.Text strong>{account.full_name || 'Sans nom'}</Typography.Text>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>{account.email || '—'}</Typography.Text>
+          renderCard={(account) => (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <strong>{account.full_name || 'Sans nom'}</strong>
+                <Tag>
+                  {account.role === 'super_admin'
+                    ? 'Admin'
+                    : account.role === 'staff'
+                      ? 'Équipe'
+                      : 'Organisateur'}
+                </Tag>
+              </div>
+              <p className="break-all text-sm text-gray-500">{account.email || '—'}</p>
+              <p className="text-sm">
+                {account.phone || 'Téléphone non renseigné'} · {eventCounts[account.id] || 0} mariage(s)
+              </p>
+              <details>
+                <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">
+                  Détails du compte
+                </summary>
+                <p className="mb-3 text-sm">
+                  Inscrit le{' '}
+                  {account.created_at ? new Date(account.created_at).toLocaleDateString('fr-FR') : '—'}
+                </p>
+                <label className="block text-xs">
+                  Rôle
+                  <Select
+                    aria-label={`Rôle de ${account.full_name || account.email}`}
+                    className="mt-1 w-full"
+                    value={account.role || 'organizer'}
+                    onChange={(next) => void changeRole(account.id, next)}
+                    options={[
+                      { value: 'organizer', label: 'Organisateur' },
+                      { value: 'super_admin', label: 'Admin' },
+                    ]}
+                  />
+                </label>
+              </details>
+            </>
+          )}
+        >
+          <Table<Account>
+            rowKey="id"
+            loading={loading}
+            dataSource={filtered}
+            pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
+            scroll={{ x: 720 }}
+            locale={{ emptyText: 'Aucun compte.' }}
+            columns={[
+              {
+                title: 'Compte',
+                key: 'account',
+                render: (_, account) => (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 220 }}>
+                    <Avatar
+                      style={{
+                        background: account.role === 'super_admin' ? '#7c3aed' : '#2563eb',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {(account.full_name || account.email || '?').charAt(0).toUpperCase()}
+                    </Avatar>
+                    <div style={{ display: 'grid', gap: 2, minWidth: 0 }}>
+                      <Typography.Text strong>{account.full_name || 'Sans nom'}</Typography.Text>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        {account.email || '—'}
+                      </Typography.Text>
+                    </div>
                   </div>
-                </div>
-              ),
-            },
-            {
-              title: 'Téléphone',
-              dataIndex: 'phone',
-              render: (value: string | null | undefined) => value || '—',
-            },
-            {
-              title: 'Mariages',
-              key: 'events',
-              width: 100,
-              align: 'center',
-              render: (_, account) => <Tag color={eventCounts[account.id] ? 'blue' : 'default'} style={{ margin: 0 }}>{eventCounts[account.id] || 0}</Tag>,
-            },
-            {
-              title: 'Inscription',
-              dataIndex: 'created_at',
-              width: 130,
-              render: (value: string | null | undefined) => value ? new Date(value).toLocaleDateString('fr-FR') : '—',
-            },
-            {
-              title: 'Rôle',
-              key: 'role',
-              width: 170,
-              render: (_, account) => (
-                <Select
-                  value={account.role || 'organizer'}
-                  style={{ width: 150 }}
-                  onChange={(next) => void changeRole(account.id, next)}
-                  options={[
-                    { value: 'organizer', label: 'Organisateur' },
-                    { value: 'super_admin', label: 'Admin' },
-                  ]}
-                />
-              ),
-            },
-          ]}
-        />
+                ),
+              },
+              {
+                title: 'Téléphone',
+                dataIndex: 'phone',
+                render: (value: string | null | undefined) => value || '—',
+              },
+              {
+                title: 'Mariages',
+                key: 'events',
+                width: 100,
+                align: 'center',
+                render: (_, account) => (
+                  <Tag color={eventCounts[account.id] ? 'blue' : 'default'} style={{ margin: 0 }}>
+                    {eventCounts[account.id] || 0}
+                  </Tag>
+                ),
+              },
+              {
+                title: 'Inscription',
+                dataIndex: 'created_at',
+                width: 130,
+                render: (value: string | null | undefined) =>
+                  value ? new Date(value).toLocaleDateString('fr-FR') : '—',
+              },
+              {
+                title: 'Rôle',
+                key: 'role',
+                width: 170,
+                render: (_, account) => (
+                  <Select
+                    value={account.role || 'organizer'}
+                    style={{ width: 150 }}
+                    onChange={(next) => void changeRole(account.id, next)}
+                    options={[
+                      { value: 'organizer', label: 'Organisateur' },
+                      { value: 'super_admin', label: 'Admin' },
+                    ]}
+                  />
+                ),
+              },
+            ]}
+          />
+        </ResponsiveRecords>
       </Card>
     </div>
   );

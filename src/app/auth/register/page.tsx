@@ -37,7 +37,7 @@ function RegisterForm() {
       return;
     }
     if (result.needsConfirmation) {
-      setInfo('Consultez votre boîte mail pour confirmer votre inscription avant de vous connecter.');
+      setInfo(nextPath === '/ma-liste' ? 'Confirmez votre email, puis revenez vous connecter dans cet onglet pour reprendre votre brouillon (conservé une heure). Vous arriverez dans votre espace invités.' : 'Consultez votre boîte mail pour confirmer votre inscription avant de vous connecter.');
       setPassword('');
       setShowPassword(false);
       setLoading(false);
@@ -58,7 +58,7 @@ function RegisterForm() {
   };
 
   return (
-    <AuthFrame title="Créer un compte" text="Créez votre compte pour préparer et gérer vos invitations." art="welcome">
+    <AuthFrame title={nextPath === '/ma-liste' ? 'Mon espace invités gratuit' : 'Créer un compte'} text={nextPath === '/ma-liste' ? 'Créez votre accès pour conserver et retrouver votre liste d’invités. Aucun achat nécessaire.' : 'Créez votre compte pour préparer et gérer vos invitations.'} art="welcome">
         <div>
           {/* Google Sign-Up */}
           <button

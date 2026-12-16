@@ -1,22 +1,33 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import CommercialContact from '@/components/admin/CommercialContact';
+import type { PlanningRow } from '@/lib/guest-planning/guidance';
 import { useParams, useRouter } from 'next/navigation';
-import { Alert, Button, Card, Input, Select, Skeleton, Space, Tag, Typography, message } from 'antd';
-import { ArrowLeftOutlined, PhoneOutlined, WhatsAppOutlined } from '@ant-design/icons';
-import { formatAcquisitionUsd } from '@/lib/acquisition/pricing';
+import { Alert, Button, Card, Input, Select, Skeleton, Space, Tag, Tabs, Typography, message } from 'antd';
+import { ArrowLeftOutlined, PhoneOutlined } from '@ant-design/icons';
 import { DeleteAcquisitionRequestButton } from '@/components/admin/DeleteAcquisitionRequestButton';
 import {
-  acquisitionAmountLabel, acquisitionBriefLabels, acquisitionLeadWhatsAppUrl, acquisitionQuantityLabel,
-  acquisitionReference, formatAcquisitionBriefValue,
+  acquisitionAmountLabel,
+  acquisitionBriefLabels,
+  acquisitionQuantityLabel,
+  acquisitionReference,
+  formatAcquisitionBriefValue,
 } from '@/lib/acquisition/admin-presentation';
 
 const { TextArea } = Input;
 
 type Lead = { full_name: string; phone: string; phone_e164: string };
-type Activity = { id: string; actor_id: string | null; activity_type: string; message: string | null; details: Record<string, unknown>; created_at: string };
-type AcquisitionRequest = {
+type Activity = {
+  id: string;
+  actor_id: string | null;
+  activity_type: string;
+  message: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+};
+type AcquisitionRequest = PlanningRow & {
   id: string;
   lead: Lead | Lead[] | null;
   mode: 'quick' | 'full';
@@ -104,8 +115,12 @@ export default function AcquisitionRequestDetailsPage() {
         fetch(`/api/acquisition/requests/${id}`, { cache: 'no-store' }),
         fetch('/api/acquisition/requests?assignees=1', { cache: 'no-store' }),
       ]);
-      const detail = await detailResponse.json() as { request?: AcquisitionRequest; activities?: Activity[]; error?: string };
-      const team = await teamResponse.json() as { assignees?: Assignee[]; error?: string };
+      const detail = (await detailResponse.json()) as {
+        request?: AcquisitionRequest;
+        activities?: Activity[];
+        error?: string;
+      };
+      const team = (await teamResponse.json()) as { assignees?: Assignee[]; error?: string };
       if (!detailResponse.ok) throw new Error(detail.error || 'Impossible de charger cette demande.');
       if (!teamResponse.ok) throw new Error(team.error || 'Impossible de charger l’équipe.');
       const record = detail.request;
@@ -116,7 +131,11 @@ export default function AcquisitionRequestDetailsPage() {
       setCommercialStatus(record.commercial_status);
       setProductionStatus(record.production_status);
       setPaymentStatus(record.payment_status);
-      setPaymentReceived(record.payment_received_cents == null ? '' : (record.payment_received_cents / 100).toFixed(2).replace('.', ','));
+      setPaymentReceived(
+        record.payment_received_cents == null
+          ? ''
+          : (record.payment_received_cents / 100).toFixed(2).replace('.', ','),
+      );
       setPaymentCurrency(record.payment_currency || undefined);
       setAssignedTo(record.assigned_to);
       setFollowUpAt(safeDateInput(record.follow_up_at));
@@ -134,7 +153,6 @@ export default function AcquisitionRequestDetailsPage() {
   }, [load]);
 
   const lead = request ? leadOf(request.lead) : null;
-  const whatsappUrl = useMemo(() => request ? acquisitionLeadWhatsAppUrl(lead, request.id) : null, [lead, request]);
 
   const save = async () => {
     if (!request || savePending.current) return;
@@ -143,7 +161,9 @@ export default function AcquisitionRequestDetailsPage() {
       if (paymentReceived.trim() || paymentCurrency) {
         const cents = parseReceivedAmount(paymentReceived);
         if (cents === null || (paymentCurrency !== 'USD' && paymentCurrency !== 'CDF')) {
-          setError('Indiquez un montant encaissé positif avec au plus deux décimales et choisissez la devise, ou laissez les deux champs vides.');
+          setError(
+            'Indiquez un montant encaissé positif avec au plus deux décimales et choisissez la devise, ou laissez les deux champs vides.',
+          );
           return;
         }
         paymentChanges = { paymentReceivedCents: cents, paymentCurrency };
@@ -168,7 +188,7 @@ export default function AcquisitionRequestDetailsPage() {
           ...(note.trim() ? { note: note.trim() } : {}),
         }),
       });
-      const result = await response.json() as { error?: string };
+      const result = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(result.error || 'Impossible d’enregistrer le suivi.');
       setNote('');
       messageApi.success('Suivi de la demande enregistré.');
@@ -182,112 +202,359 @@ export default function AcquisitionRequestDetailsPage() {
   };
 
   if (loading) return <Skeleton active paragraph={{ rows: 10 }} />;
-  if (!request) return <div>{contextHolder}<Alert type="error" showIcon message={error || 'Demande introuvable.'} /></div>;
+  if (!request)
+    return (
+      <div>
+        {contextHolder}
+        <Alert type="error" showIcon message={error || 'Demande introuvable.'} />
+      </div>
+    );
 
   const amount = acquisitionAmountLabel(request);
+  const projectFields = [
+    'displayNames',
+    'weddingSchedule',
+    'invitationSendTiming',
+    'guestListPreparation',
+    'venues',
+    'planningGoal',
+  ];
 
   return (
     <div style={{ maxWidth: 1120, display: 'grid', gap: 20 }}>
       {contextHolder}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
         <div>
-          <Link href="/admin/demandes"><Button type="link" icon={<ArrowLeftOutlined />} style={{ paddingLeft: 0 }}>Demandes clients</Button></Link>
-          <Typography.Title level={3} style={{ margin: 0 }}>{lead?.full_name || 'Prospect'} · {acquisitionReference(request.id)}</Typography.Title>
-          <Typography.Text type="secondary">Reçue le {new Date(request.submitted_at).toLocaleString('fr-FR')}</Typography.Text>
+          <Link href="/admin/demandes">
+            <Button type="link" icon={<ArrowLeftOutlined />} style={{ paddingLeft: 0 }}>
+              Demandes clients
+            </Button>
+          </Link>
+          <Typography.Title level={3} style={{ margin: 0 }}>
+            {lead?.full_name || 'Prospect'} · {acquisitionReference(request.id)}
+          </Typography.Title>
+          <Typography.Text type="secondary">
+            Reçue le {new Date(request.submitted_at).toLocaleString('fr-FR')}
+          </Typography.Text>
         </div>
         <Space wrap>
-          {lead?.phone_e164 && <a href={`tel:${lead.phone_e164}`}><Button icon={<PhoneOutlined />}>Appeler</Button></a>}
-          {whatsappUrl && <a href={whatsappUrl} target="_blank" rel="noreferrer"><Button type="primary" icon={<WhatsAppOutlined />} style={{ background: '#128C7E' }}>Contacter sur WhatsApp</Button></a>}
-          <DeleteAcquisitionRequestButton requestId={request.id} prospectName={lead?.full_name || 'Prospect'} disabled={saving} onDeleted={() => router.replace('/admin/demandes')} />
+          {lead?.phone_e164 && (
+            <a href={`tel:${lead.phone_e164}`}>
+              <Button icon={<PhoneOutlined />}>Appeler</Button>
+            </a>
+          )}
+
+          <details>
+            <summary className="cursor-pointer px-3 py-2 text-sm text-gray-500">Autres actions</summary>
+            <DeleteAcquisitionRequestButton
+              requestId={request.id}
+              prospectName={lead?.full_name || 'Prospect'}
+              disabled={saving}
+              onDeleted={() => router.replace('/admin/demandes')}
+            />
+          </details>
         </Space>
       </div>
 
       {error && <Alert type="error" showIcon message={error} />}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
-        <Card title="Coordonnées" style={{ borderRadius: 16 }}>
-          <Typography.Paragraph style={{ marginBottom: 8 }}><strong>{lead?.full_name || '—'}</strong></Typography.Paragraph>
-          <Typography.Paragraph style={{ marginBottom: 0 }}>{lead?.phone || '—'}</Typography.Paragraph>
-        </Card>
-        <Card title="Estimation · non encaissée" style={{ borderRadius: 16 }}>
-          <Typography.Title level={3} style={{ margin: 0 }}>{amount}</Typography.Title>
-          <Typography.Text type="secondary">
-            {acquisitionQuantityLabel(request)}
-            {request.quantity_min !== null && ` · ${formatAcquisitionUsd(request.unit_price_cents)} par invitation`}
-            {' · tarif '}{request.price_version}
-          </Typography.Text>
-          <div style={{ marginTop: 10 }}><Tag color={request.payment_status === 'paid' ? 'green' : request.payment_status === 'deposit_received' ? 'gold' : 'default'}>
-            {request.payment_status === 'paid' ? 'Soldé' : request.payment_status === 'deposit_received' ? 'Acompte reçu' : 'Aucun paiement reçu'}
-          </Tag></div>
-        </Card>
-      </div>
-
-      <Card title="Brief transmis" extra={<Tag color={request.mode === 'full' ? 'purple' : 'blue'}>{request.mode === 'full' ? 'Demande complète' : 'Demande rapide'}</Tag>} style={{ borderRadius: 16 }}>
-        <div style={{ display: 'grid', gap: 0 }}>
-          {Object.entries(request.brief)
-            .filter(([key]) => key !== 'skippedSteps')
-            .map(([key, value]) => (
-              <div key={key} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 0.35fr) minmax(0, 1fr)', gap: 12, borderBottom: '1px solid #f0f0f0', padding: '11px 0' }}>
-                <Typography.Text type="secondary">{acquisitionBriefLabels[key] || key}</Typography.Text>
-                <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{formatAcquisitionBriefValue(value, key)}</div>
-              </div>
-            ))}
-          {Object.keys(request.brief).filter((key) => key !== 'skippedSteps').length === 0 && <Typography.Text type="secondary">Aucune précision métier renseignée.</Typography.Text>}
-        </div>
-      </Card>
-
-      <Card title="Suivi commercial" style={{ borderRadius: 16 }}>
-        <Alert
-          type="info"
-          showIcon
-          message="Règle de conception"
-          description="Une première version peut être présentée avant le paiement de l’acompte. Après présentation, ne pas poursuivre les modifications ni la finalisation avant sa réception. Son montant est à convenir avec le client."
-          style={{ marginBottom: 18 }}
-        />
-        <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
-          <label>État commercial<Select value={commercialStatus} onChange={setCommercialStatus} options={commercialOptions} style={{ display: 'block', marginTop: 6, width: '100%' }} /></label>
-          <label>Production<Select value={productionStatus} onChange={setProductionStatus} options={productionOptions} style={{ display: 'block', marginTop: 6, width: '100%' }} /></label>
-          <label>Paiement<Select value={paymentStatus} onChange={setPaymentStatus} options={paymentOptions} style={{ display: 'block', marginTop: 6, width: '100%' }} /></label>
-          {paymentStatus === 'paid' && (
-            <>
-              <label>
-                Total réellement encaissé (facultatif)
-                <Input value={paymentReceived} onChange={(event) => setPaymentReceived(event.target.value)} inputMode="decimal" maxLength={11} aria-describedby="payment-total-help" style={{ display: 'block', marginTop: 6 }} />
-                <Typography.Text id="payment-total-help" type="secondary">Somme reçue, acomptes et solde compris. L’estimation est indiquée séparément.</Typography.Text>
-              </label>
-              <label>
-                Devise du paiement (facultatif)
-                <Select allowClear value={paymentCurrency} onChange={setPaymentCurrency} options={paymentCurrencyOptions} placeholder="Choisir la devise" aria-label="Devise du paiement" style={{ display: 'block', marginTop: 6, width: '100%' }} />
-              </label>
-            </>
-          )}
-          <label>Responsable<Select allowClear value={assignedTo || undefined} onChange={(value) => setAssignedTo(value || null)} options={assignees.map((person) => ({ value: person.id, label: person.full_name || person.email || person.id }))} placeholder="Non attribué" style={{ display: 'block', marginTop: 6, width: '100%' }} /></label>
-          <label>Prochaine relance<Input type="date" value={followUpAt} onChange={(event) => setFollowUpAt(event.target.value)} style={{ display: 'block', marginTop: 6 }} /></label>
-        </div>
-        <label style={{ display: 'block', marginTop: 16 }}>
-          Note interne
-          <TextArea value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} rows={3} placeholder="Échange, informations à demander, prochaine action…" style={{ marginTop: 6 }} />
-        </label>
-        <Button type="primary" loading={saving} onClick={() => void save()} style={{ marginTop: 14 }}>Enregistrer le suivi</Button>
-      </Card>
-
-      <Card title="Historique" style={{ borderRadius: 16 }}>
-        {activities.length ? (
-          <div style={{ display: 'grid', gap: 14 }}>
-            {activities.map((activity) => (
-              <div key={activity.id} style={{ borderLeft: '2px solid #c4b5fd', paddingLeft: 12 }}>
-                <Typography.Text strong>
-                  {activity.activity_type === 'submitted' ? 'Demande reçue' : activity.activity_type === 'note' ? 'Note interne' : 'Suivi mis à jour'}
-                </Typography.Text>
-                <Typography.Paragraph style={{ margin: '4px 0' }}>
-                  {activity.message || (Object.keys(activity.details || {}).length ? formatAcquisitionBriefValue(activity.details) : '')}
-                </Typography.Paragraph>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{new Date(activity.created_at).toLocaleString('fr-FR')}</Typography.Text>
-              </div>
-            ))}
+      <Card style={{ borderRadius: 18, background: '#faf8ff' }}>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <Typography.Text type="secondary">Estimation indicative · non encaissée</Typography.Text>
+            <Typography.Title level={3} style={{ margin: '4px 0' }}>
+              {amount}
+            </Typography.Title>
+            <p className="text-sm text-gray-500">{acquisitionQuantityLabel(request)}</p>
           </div>
-        ) : <Typography.Text type="secondary">Aucune activité pour le moment.</Typography.Text>}
+          <Space wrap>
+            <Tag color="purple">
+              {commercialOptions.find((o) => o.value === request.commercial_status)?.label ||
+                request.commercial_status}
+            </Tag>
+            <Tag>
+              {paymentOptions.find((o) => o.value === request.payment_status)?.label ||
+                request.payment_status}
+            </Tag>
+          </Space>
+        </div>
       </Card>
+      <CommercialContact
+        key={`${request.id}-${request.submitted_at}-${request.estimate_max_cents}-${request.commercial_status}`}
+        name={lead?.full_name || ''}
+        phone={lead?.phone_e164 || ''}
+        request={request}
+      />
+      <Tabs
+        items={[
+          {
+            key: 'project',
+            label: 'Projet',
+            children: (
+              <>
+                <Card
+                  title="Réponses et informations déclarées"
+                  extra={
+                    <Tag color={request.mode === 'full' ? 'purple' : 'blue'}>
+                      {request.mode === 'full' ? 'Dossier détaillé' : 'Évaluation'}
+                    </Tag>
+                  }
+                  style={{ borderRadius: 16 }}
+                >
+                  <div style={{ display: 'grid', gap: 0 }}>
+                    {Object.entries(request.brief)
+                      .filter(([key]) => projectFields.includes(key))
+                      .map(([key, value]) => (
+                        <div
+                          key={key}
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
+                            gap: 12,
+                            borderBottom: '1px solid #f0f0f0',
+                            padding: '11px 0',
+                          }}
+                        >
+                          <Typography.Text type="secondary">
+                            {acquisitionBriefLabels[key] || key}
+                          </Typography.Text>
+                          <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                            {formatAcquisitionBriefValue(value, key)}
+                          </div>
+                        </div>
+                      ))}
+                    {Object.keys(request.brief).filter((key) => key !== 'skippedSteps').length === 0 && (
+                      <Typography.Text type="secondary">Aucune précision métier renseignée.</Typography.Text>
+                    )}
+                    <details className="mt-4">
+                      <summary className="cursor-pointer py-2 text-sm text-gray-500">
+                        Toutes les autres réponses
+                      </summary>
+                      <dl className="mt-2 space-y-3">
+                        {Object.entries(request.brief)
+                          .filter(([key]) => key !== 'skippedSteps' && !projectFields.includes(key))
+                          .map(([key, value]) => (
+                            <div key={key}>
+                              <dt className="text-xs text-gray-500">{acquisitionBriefLabels[key] || key}</dt>
+                              <dd className="whitespace-pre-wrap break-words text-sm">
+                                {formatAcquisitionBriefValue(value, key)}
+                              </dd>
+                            </div>
+                          ))}
+                      </dl>
+                    </details>
+                    <details className="mt-4">
+                      <summary className="cursor-pointer text-xs text-gray-400">
+                        Référence et informations techniques
+                      </summary>
+                      <p className="mt-2 text-xs">
+                        {acquisitionReference(request.id)} · tarif {request.price_version} · reçue le{' '}
+                        {new Date(request.submitted_at).toLocaleString('fr-FR')}
+                      </p>
+                    </details>
+                  </div>
+                </Card>
+              </>
+            ),
+          },
+          {
+            key: 'guests',
+            label: 'Invités et tables',
+            children: (
+              <Card>
+                <p className="text-sm text-gray-500">
+                  {request.list_invitations == null
+                    ? 'Aucune liste de préparation liée à cette demande.'
+                    : `${request.list_people} personnes uniques · ${request.list_invitations} invitations prévues.`}
+                </p>
+                <p className="mt-3 text-sm">
+                  La liste et les tables sont consultables dans les préparations liées à ce dossier.
+                </p>
+                <Link href="/admin/preparations">
+                  <Button className="mt-4">Ouvrir les préparations</Button>
+                </Link>
+                <details className="mt-4">
+                  <summary className="cursor-pointer text-sm text-gray-500">Détail par cérémonie</summary>
+                  {request.list_ceremony_counts?.map((c) => (
+                    <p className="mt-2 text-sm" key={c.ceremony}>
+                      {formatAcquisitionBriefValue(c.ceremony, 'ceremony')} · {c.people} personnes ·{' '}
+                      {c.invitations} invitations prévues
+                    </p>
+                  ))}
+                </details>
+              </Card>
+            ),
+          },
+          {
+            key: 'followup',
+            label: 'Suivi',
+            children: (
+              <>
+                <Card title="Suivi commercial" style={{ borderRadius: 16 }}>
+                  <details className="mb-4">
+                    <summary className="cursor-pointer text-sm text-gray-500">
+                      Conditions de conception
+                    </summary>
+                    <p className="mt-2 text-sm">
+                      Une première version peut précéder l’acompte. Les modifications et la finalisation
+                      attendent sa réception ; montant à convenir avec le client.
+                    </p>
+                  </details>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gap: 14,
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
+                    }}
+                  >
+                    <label>
+                      État commercial
+                      <Select
+                        value={commercialStatus}
+                        onChange={setCommercialStatus}
+                        options={commercialOptions}
+                        style={{ display: 'block', marginTop: 6, width: '100%' }}
+                      />
+                    </label>
+                    <label>
+                      Production
+                      <Select
+                        value={productionStatus}
+                        onChange={setProductionStatus}
+                        options={productionOptions}
+                        style={{ display: 'block', marginTop: 6, width: '100%' }}
+                      />
+                    </label>
+                    <label>
+                      Paiement
+                      <Select
+                        value={paymentStatus}
+                        onChange={setPaymentStatus}
+                        options={paymentOptions}
+                        style={{ display: 'block', marginTop: 6, width: '100%' }}
+                      />
+                    </label>
+                    {paymentStatus === 'paid' && (
+                      <>
+                        <label>
+                          Total réellement encaissé (facultatif)
+                          <Input
+                            value={paymentReceived}
+                            onChange={(event) => setPaymentReceived(event.target.value)}
+                            inputMode="decimal"
+                            maxLength={11}
+                            aria-describedby="payment-total-help"
+                            style={{ display: 'block', marginTop: 6 }}
+                          />
+                          <Typography.Text id="payment-total-help" type="secondary">
+                            Somme reçue, acomptes et solde compris. L’estimation est indiquée séparément.
+                          </Typography.Text>
+                        </label>
+                        <label>
+                          Devise du paiement (facultatif)
+                          <Select
+                            allowClear
+                            value={paymentCurrency}
+                            onChange={setPaymentCurrency}
+                            options={paymentCurrencyOptions}
+                            placeholder="Choisir la devise"
+                            aria-label="Devise du paiement"
+                            style={{ display: 'block', marginTop: 6, width: '100%' }}
+                          />
+                        </label>
+                      </>
+                    )}
+                    <label>
+                      Responsable
+                      <Select
+                        allowClear
+                        value={assignedTo || undefined}
+                        onChange={(value) => setAssignedTo(value || null)}
+                        options={assignees.map((person) => ({
+                          value: person.id,
+                          label: person.full_name || person.email || person.id,
+                        }))}
+                        placeholder="Non attribué"
+                        style={{ display: 'block', marginTop: 6, width: '100%' }}
+                      />
+                    </label>
+                    <label>
+                      Prochaine relance
+                      <Input
+                        type="date"
+                        value={followUpAt}
+                        onChange={(event) => setFollowUpAt(event.target.value)}
+                        style={{ display: 'block', marginTop: 6 }}
+                      />
+                    </label>
+                  </div>
+                  <label style={{ display: 'block', marginTop: 16 }}>
+                    Note interne
+                    <TextArea
+                      value={note}
+                      onChange={(event) => setNote(event.target.value)}
+                      maxLength={2000}
+                      rows={3}
+                      placeholder="Échange, informations à demander, prochaine action…"
+                      style={{ marginTop: 6 }}
+                    />
+                  </label>
+                  <Button
+                    type="primary"
+                    loading={saving}
+                    onClick={() => void save()}
+                    style={{ marginTop: 14 }}
+                  >
+                    Enregistrer le suivi
+                  </Button>
+                </Card>
+
+                <details>
+                  <summary className="cursor-pointer py-3 text-sm text-gray-500">
+                    Historique des échanges et modifications
+                  </summary>
+                  <Card style={{ borderRadius: 16 }}>
+                    {activities.length ? (
+                      <div style={{ display: 'grid', gap: 14 }}>
+                        {activities.map((activity) => (
+                          <div key={activity.id} style={{ borderLeft: '2px solid #c4b5fd', paddingLeft: 12 }}>
+                            <Typography.Text strong>
+                              {activity.activity_type === 'submitted'
+                                ? 'Demande reçue'
+                                : activity.activity_type === 'note'
+                                  ? 'Note interne'
+                                  : 'Suivi mis à jour'}
+                            </Typography.Text>
+                            <Typography.Paragraph style={{ margin: '4px 0' }}>
+                              {activity.message ||
+                                (Object.keys(activity.details || {}).length
+                                  ? formatAcquisitionBriefValue(activity.details)
+                                  : '')}
+                            </Typography.Paragraph>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              {new Date(activity.created_at).toLocaleString('fr-FR')}
+                            </Typography.Text>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <Typography.Text type="secondary">Aucune activité pour le moment.</Typography.Text>
+                    )}
+                  </Card>
+                </details>
+              </>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

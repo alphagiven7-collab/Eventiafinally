@@ -1,12 +1,19 @@
 'use client';
 
+import { usePathname, useRouter } from 'next/navigation';
 import { Refine, type I18nProvider } from '@refinedev/core';
 import routerProvider from '@refinedev/nextjs-router';
 import { dataProvider } from '@refinedev/supabase';
 import { ThemedLayout, ThemedTitle, useNotificationProvider } from '@refinedev/antd';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import frFR from 'antd/locale/fr_FR';
-import { BarChartOutlined, CalendarOutlined, DashboardOutlined, MessageOutlined, TeamOutlined } from '@ant-design/icons';
+import {
+  BarChartOutlined,
+  CalendarOutlined,
+  DashboardOutlined,
+  MessageOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
 import type { AuthProvider } from '@refinedev/core';
 import { createClient } from '@/lib/supabase/client';
 import { isSupabaseReady } from '@/config/supabase';
@@ -55,6 +62,20 @@ const authProvider: AuthProvider = {
 };
 
 function AdminRefine({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname(),
+    router = useRouter();
+  const mobilePages = [
+    ['/admin', 'Vue d’ensemble'],
+    ['/admin/demandes', 'Commandes et demandes'],
+    ['/admin/preparations', 'Préparations'],
+    ['/admin/evenements', 'Mariages'],
+    ['/admin/comptes', 'Comptes'],
+    ['/admin/visites', 'Statistiques'],
+  ];
+  const mobilePage =
+    mobilePages
+      .filter(([path]) => pathname === path || (path !== '/admin' && pathname.startsWith(path + '/')))
+      .at(-1)?.[0] || '/admin';
   const notificationProvider = useNotificationProvider();
   const supabaseReady = isSupabaseReady();
 
@@ -87,10 +108,16 @@ function AdminRefine({ children }: { children: React.ReactNode }) {
           meta: { label: 'Clics invitations', icon: <BarChartOutlined /> },
         },
         {
+          name: 'preparations',
+          list: '/admin/preparations',
+          show: '/admin/preparations/:owner',
+          meta: { label: 'Préparations gratuites', icon: <TeamOutlined /> },
+        },
+        {
           name: 'demandes',
           list: '/admin/demandes',
           show: '/admin/demandes/show/:id',
-          meta: { label: 'Demandes clients', icon: <MessageOutlined /> },
+          meta: { label: 'Commandes et demandes', icon: <MessageOutlined /> },
         },
       ]}
       options={{ syncWithLocation: false, warnWhenUnsavedChanges: false }}
@@ -98,12 +125,38 @@ function AdminRefine({ children }: { children: React.ReactNode }) {
     >
       <style>{`
         @media (max-width: 991px) {
-          .ant-layout-content > div {
-            padding-left: 56px !important;
-          }
+          .ant-segmented { max-width: 100%; }
+          .ant-card-head { padding-left: 12px; padding-right: 12px; }
+          .ant-card .ant-card-body { padding: 12px; }
+          .ant-select { max-width: 100%; }
+          .ant-layout-content { min-width: 0; padding: 56px 12px 20px !important; }
+          .ant-layout-content > div { min-width: 0; max-width: 100%; }
+          .ant-card-body { overflow-wrap: anywhere; }
+          .ant-tabs-nav-list { max-width: 100%; }
+          .ant-tag { white-space: normal; }
+          .ant-btn { min-height: 40px; }
+          .ant-pagination { flex-wrap: wrap; }
+          .ant-modal { max-width: calc(100vw - 24px); }
         }
       `}</style>
       <ThemedLayout Title={(props) => <ThemedTitle {...props} text="Eventia" />}>
+        <div className="mb-4 min-[992px]:hidden">
+          <label className="block text-xs font-semibold text-gray-500">
+            Administration
+            <select
+              aria-label="Page de l’administration"
+              value={mobilePage}
+              onChange={(e) => router.push(e.target.value)}
+              className="mt-1 min-h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900"
+            >
+              {mobilePages.map(([path, label]) => (
+                <option key={path} value={path}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         {children}
       </ThemedLayout>
     </Refine>

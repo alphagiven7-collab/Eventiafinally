@@ -101,6 +101,13 @@ function Kpi({
 }
 
 export default function AdminHomePage() {
+  const [celebrated, setCelebrated] = useState<number | null>(null);
+  useEffect(() => {
+    void fetch('/api/admin/lifecycle', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => { if (d.available) setCelebrated(d.celebrated); })
+      .catch(() => {});
+  }, []);
   const [loading, setLoading] = useState(isSupabaseReady());
   const [accounts, setAccounts] = useState<AccountLite[]>([]);
   const [events, setEvents] = useState<EventLite[]>([]);
@@ -197,14 +204,21 @@ export default function AdminHomePage() {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' }}>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
+        <Kpi
+          label="Événements célébrés archivés"
+          value={celebrated ?? '—'}
+          hint={celebrated === null ? 'Migration 031 nécessaire pour conserver le comptage après suppression.' : 'Comptage conservé même après suppression du client.'}
+          icon={<CheckCircleOutlined />}
+          tone="#7c3aed"
+        />
         <Kpi label="Comptes" value={accounts.length} hint={`+${stats.newAccounts} cette semaine`} icon={<UserOutlined />} tone="#7c3aed" href="/admin/comptes" />
         <Kpi label="Mariages" value={events.length} hint={plural(stats.drafts, 'brouillon', 'brouillons')} icon={<CalendarOutlined />} tone="#2563eb" href="/admin/evenements" />
         <Kpi label="Publiés" value={stats.published} hint={`${stats.idle} sans invité`} icon={<EyeOutlined />} tone="#059669" href="/admin/evenements" />
-        <Kpi label="Invitations envoyées" value={guests.sent} hint={`${responseRate} % ont répondu`} icon={<SendOutlined />} tone="#db2777" />
+        <Kpi label="Invitations créées" value={guests.sent} hint={`${responseRate} % ont répondu`} icon={<SendOutlined />} tone="#db2777" />
       </div>
 
-      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))' }}>
+      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))' }}>
         <Card title="Réponses des invités" style={{ borderRadius: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap' }}>
             <Progress
@@ -258,7 +272,7 @@ export default function AdminHomePage() {
         </Card>
       </div>
 
-      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))' }}>
+      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))' }}>
         <Card title="Prochains mariages" extra={<Link href="/admin/evenements">Tout voir</Link>} style={{ borderRadius: 16 }}>
           {stats.upcoming.length === 0 && <Typography.Text type="secondary">Aucun mariage publié à venir.</Typography.Text>}
           <div style={{ display: 'grid', gap: 4 }}>

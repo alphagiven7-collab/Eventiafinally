@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { weddingDisplayNames, weddingScheduleSchema } from '../guest-planning/model';
 import { MAX_ACQUISITION_INVITATIONS } from './pricing';
 
 const boundedText = (max: number) => z.string().trim().max(max);
@@ -27,6 +28,8 @@ const venueSchema = z.object({
 
 export const acquisitionAnswersSchema = z.object({
   eventType: z.enum(eventTypes).optional(),
+  weddingSchedule: weddingScheduleSchema.optional(),
+  planningGoal: z.enum(['organize', 'create', 'help']).optional(),
   dateMode: z.enum(['exact', 'period', 'unknown']).optional(),
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   eventPeriod: boundedText(80).optional(),
@@ -77,6 +80,9 @@ export const acquisitionAnswersSchema = z.object({
   guestNotes: boundedText(1000).optional(),
   notes: boundedText(2000).optional(),
   displayNames: boundedText(160).optional(),
+  brideFirstName: boundedText(70).optional(),
+  groomFirstName: boundedText(70).optional(),
+  namesOrder: z.enum(['bride_first', 'groom_first']).optional(),
   preferredContactDate: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .refine((value) => {
@@ -117,7 +123,7 @@ const QUICK_ANSWER_KEYS = [
   'invitationSendTiming', 'guestListPreparation', 'listFinalizationTiming', 'guestTableOrganization',
   'eventTiming', 'quantityBand', 'organizer', 'invitationMethod', 'rsvpMethod', 'outOfTownGuests',
   'biggestConcern', 'budgetStatus', 'venueStatus', 'providerStatus', 'guestListStatus', 'seatingStatus',
-  'planningInterest',
+  'planningInterest', 'weddingSchedule', 'planningGoal',
 ] as const;
 
 const STEP_ANSWER_KEYS: Record<string, readonly (keyof AcquisitionAnswers)[]> = {
@@ -126,7 +132,7 @@ const STEP_ANSWER_KEYS: Record<string, readonly (keyof AcquisitionAnswers)[]> = 
   city: ['city', 'cityUnknown'],
   quantity: ['quantityMode', 'quantity', 'quantityBand', 'people', 'couples', 'couplesUnknown', 'quantityMin', 'quantityMax'],
   start: ['startTiming'],
-  ceremonies: ['ceremonies'],
+  ceremonies: ['ceremonies', 'weddingSchedule'],
   venues: ['venues'],
   preparations: ['budgetStatus', 'venueStatus', 'venueAddress', 'providerStatus'],
   guestPreparation: ['guestListStatus', 'seatingStatus'],
@@ -147,7 +153,7 @@ const STEP_ANSWER_KEYS: Record<string, readonly (keyof AcquisitionAnswers)[]> = 
   outOfTownGuests: ['outOfTownGuests'],
   biggestConcern: ['biggestConcern'],
   specific: ['age', 'eventTheme', 'organization', 'speakers'],
-  style: ['model', 'colors', 'displayNames', 'invitationText'],
+  style: ['model', 'colors', 'displayNames', 'brideFirstName', 'groomFirstName', 'namesOrder', 'invitationText'],
   eventDetails: ['program', 'dressCode', 'drinks', 'music'],
   guestDetails: ['rsvpDeadline', 'guestListPlan', 'guestNotes', 'notes'],
   photos: ['photoNotes'],
@@ -219,7 +225,19 @@ export function activeAcquisitionAnswers(
       delete active.quantityMax;
   }
 
+  if (active.weddingSchedule && active.venues) {
+    active.venues = active.venues.flatMap((venue) => {
+      const ceremony = active.weddingSchedule?.find((item) => item.ceremony === venue.ceremony);
+      if (!ceremony) return [];
+      const { date: _date, ...details } = venue;
+      void _date;
+      return [{ ...details, ...(ceremony.date ? { date: ceremony.date } : {}) }];
+    });
+  }
   if (mode === 'quick') return active;
+  if (active.brideFirstName !== undefined || active.groomFirstName !== undefined) {
+    active.displayNames = weddingDisplayNames(active.brideFirstName, active.groomFirstName, active.namesOrder);
+  }
   if (active.eventType !== 'wedding') delete active.ceremonies;
   if (active.eventType !== 'birthday') {
     delete active.age;
@@ -230,8 +248,8 @@ export function activeAcquisitionAnswers(
     delete active.speakers;
   }
   const allowedCeremonies = new Set(
-    active.eventType === 'wedding' && active.ceremonies?.length
-      ? active.ceremonies
+    active.eventType === 'wedding' && (active.weddingSchedule?.length || active.ceremonies?.length)
+      ? active.weddingSchedule?.map((item) => item.ceremony) || active.ceremonies!
       : ['principal'],
   );
   if (active.venues) active.venues = active.venues.filter((venue) => allowedCeremonies.has(venue.ceremony));
@@ -269,7 +287,7 @@ const LOCAL_DRAFT_KEYS = [
   'outOfTownGuests', 'biggestConcern', 'budgetStatus', 'venueStatus', 'providerStatus',
   'guestListStatus', 'seatingStatus', 'invitationSendTiming', 'guestListPreparation',
   'listFinalizationTiming', 'guestTableOrganization',
-  'planningInterest',
+  'planningInterest', 'weddingSchedule', 'planningGoal',
 ] as const;
 
 export function answersForLocalDraft(answers: AcquisitionAnswers): Partial<AcquisitionAnswers> {

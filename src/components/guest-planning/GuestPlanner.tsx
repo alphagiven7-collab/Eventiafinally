@@ -50,6 +50,7 @@ export default function GuestPlanner() {
   const [view, setView] = useState<'guests' | 'tables'>('guests');
   const [scheduleExpanded, setScheduleExpanded] = useState(false);
   const [search, setSearch] = useState('');
+  const [visibleCount, setVisibleCount] = useState(50);
   const [batchMode, setBatchMode] = useState(false);
   const [filter, setFilter] = useState('all');
   const [groupFilter, setGroupFilter] = useState('');
@@ -77,6 +78,8 @@ export default function GuestPlanner() {
           ? !item.ceremonies.length
           : item.ceremonies.includes(filter as CeremonyKind))),
   );
+
+  const displayedGuests = visibleGuests.slice(0, visibleCount);
 
   useEffect(() => {
     if (authLoading) return;
@@ -270,7 +273,7 @@ export default function GuestPlanner() {
     );
 
   return (
-    <fieldset disabled={saving} className="min-w-0 space-y-5">
+    <fieldset disabled={saving} className="min-w-0 space-y-4">
       {!guest && (
         <>
           <div
@@ -417,18 +420,19 @@ export default function GuestPlanner() {
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-gray-300">
+                <p className="text-xs text-gray-300">
                   <strong className="text-white">{summary.people}</strong> personnes ·{' '}
                   <strong className="text-white">{summary.invitations}</strong> invitations prévues
                 </p>
                 <button
+                  aria-label="Ajouter des invités"
                   className={`${buttonClass} bg-violet-600`}
                   onClick={() => {
                     setGuest(newGuest());
                     setError('');
                   }}
                 >
-                  Ajouter des invités
+                  + Ajouter
                 </button>
               </div>
               <label className="block text-sm">
@@ -440,6 +444,7 @@ export default function GuestPlanner() {
                   value={search}
                   onChange={(event) => {
                     setSearch(event.target.value);
+                    setVisibleCount(50);
                     setSelected([]);
                   }}
                 />
@@ -487,52 +492,18 @@ export default function GuestPlanner() {
                     </select>
                   </label>
                 </div>
-              </details>
-              <div className="flex flex-wrap gap-4 text-sm">
-                <button
-                  className="min-h-11 text-violet-200 underline underline-offset-4"
-                  onClick={() => {
-                    setBatchMode(!batchMode);
-                    setSelected([]);
-                    setBulk([]);
-                  }}
-                >
-                  {batchMode ? 'Terminer la sélection' : 'Organiser plusieurs invités'}
-                </button>
-              </div>
-              <details>
-                <summary className="min-h-11 cursor-pointer py-3 text-sm text-gray-400">
-                  Plus d’options de la liste
-                </summary>
-                <button className={buttonClass} onClick={() => setScheduleExpanded(!scheduleExpanded)}>
-                  Cérémonies et dates (facultatif)
-                </button>
-                {scheduleExpanded && (
-                  <section className="rounded-2xl border border-gray-700 p-4" aria-label="Mes cérémonies">
-                    <h2 className="mb-4 font-bold">Mes cérémonies</h2>
-                    <ScheduleFields
-                      value={plan.schedule}
-                      onComplete={() => setScheduleExpanded(false)}
-                      onChange={(schedule) => {
-                        const removed = plan.schedule.some(
-                          (item) => !schedule.some((entry) => entry.ceremony === item.ceremony),
-                        );
-                        if (
-                          removed &&
-                          plan.guests.length &&
-                          !window.confirm(
-                            'Retirer cette cérémonie supprimera ses tables et affectations, sans supprimer les invités. Pour conserver le placement, désactivez-le plutôt dans Tables. Continuer ?',
-                          )
-                        )
-                          return;
-                        change(updateSchedule(plan, schedule));
-                        setFilter('all');
-                        setSelected([]);
-                        setBulk([]);
-                      }}
-                    />
-                  </section>
-                )}
+                <div className="flex flex-wrap gap-4 text-sm">
+                  <button
+                    className="min-h-11 text-violet-200 underline underline-offset-4"
+                    onClick={() => {
+                      setBatchMode(!batchMode);
+                      setSelected([]);
+                      setBulk([]);
+                    }}
+                  >
+                    {batchMode ? 'Terminer la sélection' : 'Organiser plusieurs invités'}
+                  </button>
+                </div>
               </details>
               {batchMode && (
                 <section
@@ -546,10 +517,11 @@ export default function GuestPlanner() {
                     <input
                       type="checkbox"
                       checked={
-                        visibleGuests.length > 0 && visibleGuests.every((item) => selected.includes(item.id))
+                        displayedGuests.length > 0 &&
+                        displayedGuests.every((item) => selected.includes(item.id))
                       }
                       onChange={(event) =>
-                        setSelected(event.target.checked ? visibleGuests.map((item) => item.id) : [])
+                        setSelected(event.target.checked ? displayedGuests.map((item) => item.id) : [])
                       }
                     />
                     Sélectionner les invités affichés
@@ -611,7 +583,7 @@ export default function GuestPlanner() {
                     </button>
                   </p>
                 )}
-                {visibleGuests.map((item) => (
+                {displayedGuests.map((item) => (
                   <article key={item.id} className="rounded-2xl border border-gray-800 bg-gray-900/40 p-4">
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
@@ -696,7 +668,46 @@ export default function GuestPlanner() {
                     </details>
                   </article>
                 ))}
+                {visibleGuests.length > visibleCount && (
+                  <button className={buttonClass} onClick={() => setVisibleCount(visibleCount + 50)}>
+                    Afficher 50 autres fiches ({visibleCount} / {visibleGuests.length})
+                  </button>
+                )}
               </section>
+              <details>
+                <summary className="min-h-11 cursor-pointer py-3 text-sm text-gray-400">
+                  Plus d’options de la liste
+                </summary>
+                <button className={buttonClass} onClick={() => setScheduleExpanded(!scheduleExpanded)}>
+                  Cérémonies et dates (facultatif)
+                </button>
+                {scheduleExpanded && (
+                  <section className="rounded-2xl border border-gray-700 p-4" aria-label="Mes cérémonies">
+                    <h2 className="mb-4 font-bold">Mes cérémonies</h2>
+                    <ScheduleFields
+                      value={plan.schedule}
+                      onComplete={() => setScheduleExpanded(false)}
+                      onChange={(schedule) => {
+                        const removed = plan.schedule.some(
+                          (item) => !schedule.some((entry) => entry.ceremony === item.ceremony),
+                        );
+                        if (
+                          removed &&
+                          plan.guests.length &&
+                          !window.confirm(
+                            'Retirer cette cérémonie supprimera ses tables et affectations, sans supprimer les invités. Pour conserver le placement, désactivez-le plutôt dans Tables. Continuer ?',
+                          )
+                        )
+                          return;
+                        change(updateSchedule(plan, schedule));
+                        setFilter('all');
+                        setSelected([]);
+                        setBulk([]);
+                      }}
+                    />
+                  </section>
+                )}
+              </details>
             </>
           )}
           <details className="rounded-xl border border-gray-800 p-4">

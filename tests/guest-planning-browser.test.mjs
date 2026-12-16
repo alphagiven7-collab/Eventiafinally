@@ -38,12 +38,20 @@ async function fixture(width = 390) {
       throw Error('Signed-out planning must not write to API');
     return request.continue();
   });
-  const wait = (value) => page.waitForFunction((v) => document.body?.textContent.includes(v), {}, value);
+  const wait = (value) =>
+    page.waitForFunction(
+      (v) =>
+        document.body?.textContent.includes(v) ||
+        [...document.querySelectorAll('[aria-label]')].some((e) => e.getAttribute('aria-label') === v),
+      {},
+      value,
+    );
   const click = async (value) => {
     await page.waitForFunction(
       (v) =>
         [...document.querySelectorAll('button,a,summary')].some(
-          (e) => e.textContent.trim() === v && e.getClientRects().length,
+          (e) =>
+            (e.textContent.trim() === v || e.getAttribute('aria-label') === v) && e.getClientRects().length,
         ),
       {},
       value,
@@ -51,7 +59,10 @@ async function fixture(width = 390) {
     await page.evaluate(
       (v) =>
         [...document.querySelectorAll('button,a,summary')]
-          .find((e) => e.textContent.trim() === v && e.getClientRects().length)
+          .find(
+            (e) =>
+              (e.textContent.trim() === v || e.getAttribute('aria-label') === v) && e.getClientRects().length,
+          )
           .click(),
       value,
     );

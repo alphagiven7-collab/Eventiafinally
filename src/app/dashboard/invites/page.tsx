@@ -290,6 +290,7 @@ function GuestManagementContent() {
   );
   const [renamingTable, setRenamingTable] = useState(false);
   const [filter, setFilter] = useState<'all' | 'pending' | 'confirmed' | 'declined'>('all');
+  const [withoutTableOnly, setWithoutTableOnly] = useState(false);
   const [groupFilter, setGroupFilter] = useState('');
   const [familyFilter, setFamilyFilter] = useState<'all' | GuestFamilySide | 'unassigned'>('all');
   const [bulkFamilySide, setBulkFamilySide] = useState<GuestFamilySide | 'unassigned' | ''>('');
@@ -479,6 +480,7 @@ function GuestManagementContent() {
         if (activeGroupFilter && normalizeGuestGroup(guest.group) !== normalizeGuestGroup(activeGroupFilter))
           return false;
         if (filter !== 'all' && guest.status !== filter) return false;
+        if (withoutTableOnly && guest.table_number?.trim()) return false;
         if (!query) return true;
         return (
           guest.name.toLocaleLowerCase('fr').includes(query) ||
@@ -489,7 +491,7 @@ function GuestManagementContent() {
         );
       })
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  }, [activeGroupFilter, deferredSearch, drinkNames, familyFilteredGuests, filter]);
+  }, [activeGroupFilter, deferredSearch, drinkNames, familyFilteredGuests, filter, withoutTableOnly]);
   const pageCount = Math.max(1, Math.ceil(filteredGuests.length / GUESTS_PER_PAGE));
   const currentGuestPage = Math.min(guestPage, pageCount - 1);
   const displayedGuests = filteredGuests.slice(
@@ -1374,6 +1376,7 @@ function GuestManagementContent() {
               setGroupFilter('');
               setFamilyFilter('all');
               setFilter('all');
+              setWithoutTableOnly(false);
             }}
             className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
           >
@@ -2071,10 +2074,25 @@ function GuestManagementContent() {
                 <details className="rounded-xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
                   <summary className="min-h-11 cursor-pointer text-sm font-semibold">
                     Filtres
-                    {filter !== 'all' || activeGroupFilter || familyFilter !== 'all' ? ' · actifs' : ''}
+                    {withoutTableOnly || filter !== 'all' || activeGroupFilter || familyFilter !== 'all'
+                      ? ' · actifs'
+                      : ''}
                   </summary>
                   <div className="grid gap-3 pt-3">
                     {' '}
+                    <label className="flex min-h-11 items-center gap-3 text-sm text-gray-800 dark:text-gray-100">
+                      <input
+                        type="checkbox"
+                        checked={withoutTableOnly}
+                        onChange={(e) => {
+                          setWithoutTableOnly(e.target.checked);
+                          setGuestPage(0);
+                          setGuestSelection({ eventId: selectedEventId, ids: new Set() });
+                        }}
+                        className="h-5 w-5 accent-violet-600"
+                      />
+                      Sans table
+                    </label>
                     <select
                       value={filter}
                       onChange={(e) => {
@@ -2142,6 +2160,7 @@ function GuestManagementContent() {
                       type="button"
                       onClick={() => {
                         setFilter('all');
+                        setWithoutTableOnly(false);
                         setGroupFilter('');
                         setFamilyFilter('all');
                         setSearch('');

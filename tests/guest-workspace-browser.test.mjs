@@ -148,3 +148,36 @@ test('task dialog remains usable without native modal support', options, async (
     await f.browser.close();
   }
 });
+
+test('without-table filter clears previous selection and only selects unseated guests', options, async () => {
+  const f = await mobileFixture('./src/app/dashboard/invites/page.tsx', 390, {
+    extraMocks: {
+      '@/lib/guests/store': `export const listAllEventGuests=async(_,id)=>({guests:[...window.fixtureGuests,{...window.fixtureGuests[0],id:'unseated',name:'Sans placement',table_number:'  '}]});export const guestInvitePath=(slug,g)=>'/e/'+slug+'?guest='+g.token;export const updateGuest=async()=>({});export const addGuest=async()=>({});export const addGuests=async()=>({guests:[]});export const deleteGuest=async()=>({});export const deleteGuests=async()=>({});export const updateGuestsFamilySide=async()=>({guests:[]});export const updateGuestsGroup=async()=>({guests:[]});export const updateGuestsTable=async()=>({guests:[]});`,
+    },
+  });
+  try {
+    await f.page.waitForSelector('input[aria-label="Sélectionner Famille Kabeya"]');
+    await f.page.click('input[aria-label="Sélectionner Famille Kabeya"]');
+    await f.page.evaluate(() =>
+      [...document.querySelectorAll('summary')].find((s) => s.textContent.trim() === 'Filtres').click(),
+    );
+    await f.page.evaluate(() =>
+      [...document.querySelectorAll('label')]
+        .find((l) => l.textContent.trim() === 'Sans table')
+        .querySelector('input')
+        .click(),
+    );
+    await f.page.waitForFunction(() => !document.body.innerText.includes('Famille Kabeya'));
+    assert.doesNotMatch(await f.visible(), /Actions sur la sélection/);
+    assert.match(await f.visible(), /Sans placement/);
+    await f.click('Sélectionner les résultats');
+    assert.equal((await f.page.$$('article input[type=checkbox]:checked')).length, 1);
+    assert.equal(
+      await f.page.$eval('article input[type=checkbox]:checked', (n) => n.getAttribute('aria-label')),
+      'Sélectionner Sans placement',
+    );
+    assert.equal(await f.page.evaluate(() => window.writes.length), 0);
+  } finally {
+    await f.browser.close();
+  }
+});

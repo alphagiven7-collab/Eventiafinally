@@ -263,8 +263,7 @@ test(
       await click('Valider la fiche');
       await click('Tables');
       assert.equal(await page.$('form'), null);
-      assert.match(await f.text(), /Organiser les places à table/);
-      await label('Organiser les places à table', true);
+      assert.equal(await page.$('input[type=checkbox]'), null);
       await click('Créer une table');
       await label('Nom de la table', 'Parents');
       await label('Nombre de places (facultatif)', '6');
@@ -272,9 +271,10 @@ test(
       const tableId = await page.$eval('select[aria-label="Table de Parents"]', (s) => s.options[1].value);
       await page.select('select[aria-label="Table de Parents"]', tableId);
       await wait('4 / 6 places');
-      await label('Organiser les places à table', false);
+      await click('Options du placement');
+      await click('Désactiver le placement');
       assert.equal(await page.$('select[aria-label="Table de Parents"]'), null);
-      await label('Organiser les places à table', true);
+      await click('Réactiver le placement');
       await wait('4 / 6 places');
       await page.select('section[aria-label="Placement par cérémonie"] > label select', 'religious');
       assert.equal(
@@ -282,7 +282,6 @@ test(
         null,
         'religious ceremony does not inherit enabled seating',
       );
-      await label('Organiser les places à table', true);
       await click('Créer une table');
       await label('Nom de la table', 'Amis');
       await click('Enregistrer la table');

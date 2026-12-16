@@ -91,226 +91,250 @@ export default function TablePlanner({
           ))}
         </select>
       </label>
-      <label className="flex min-h-12 items-center gap-3 text-sm">
-        <input
-          type="checkbox"
-          checked={section.enabled}
-          onChange={(e) => update({ ...section, enabled: e.target.checked })}
-        />
-        Organiser les places à table
-      </label>
-      {!section.enabled ? (
-        <p className="text-xs text-gray-400">
-          Aucun placement requis. Une répartition existante reste conservée si vous réactivez cette option.
-        </p>
-      ) : (
-        <>
-          <button
-            className={`${button} bg-violet-600`}
-            onClick={() => setEditing({ id: crypto.randomUUID(), name: '', capacity: '' })}
-          >
-            Créer une table
+      <button
+        className={`${button} bg-violet-600`}
+        onClick={() => setEditing({ id: crypto.randomUUID(), name: '', capacity: '' })}
+      >
+        Créer une table
+      </button>
+      {!section.enabled && section.tables.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm text-gray-400">
+            Le placement est désactivé. Vos tables et leur répartition sont conservées.
+          </p>
+          <button className={button} onClick={() => update({ ...section, enabled: true })}>
+            Réactiver le placement
           </button>
-          {editing && (
-            <form
-              className="space-y-3 rounded-xl border border-gray-700 p-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const capacity = editing.capacity ? Number(editing.capacity) : null;
-                if (
-                  (section.tables.length >= 200 && !section.tables.some((t) => t.id === editing.id)) ||
-                  !editing.name.trim() ||
-                  (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 1000))
-                ) {
-                  setError(
-                    'Indiquez un nom et une capacité valide (1 à 1 000) ou vide. Limite : 200 tables par cérémonie.',
-                  );
-                  return;
-                }
-                if (
-                  section.tables.some(
-                    (t) => t.id !== editing.id && planningTableKey(t.name) === planningTableKey(editing.name),
-                  )
-                ) {
-                  setError('Une table porte déjà ce nom dans cette cérémonie.');
-                  return;
-                }
-                update({
-                  ...section,
-                  tables: [
-                    ...section.tables.filter((t) => t.id !== editing.id),
-                    { id: editing.id, name: editing.name.trim(), capacity },
-                  ],
-                });
-                setEditing(null);
-                setError('');
-              }}
-            >
-              <label className="block text-sm">
-                Nom de la table
-                <input
-                  className={input}
-                  maxLength={60}
-                  required
-                  value={editing.name}
-                  onChange={(e) => setEditing({ ...editing, name: e.target.value })}
-                />
-              </label>
-              <label className="block text-sm">
-                Nombre de places (facultatif)
-                <input
-                  className={input}
-                  type="number"
-                  min={1}
-                  max={1000}
-                  value={editing.capacity}
-                  onChange={(e) => setEditing({ ...editing, capacity: e.target.value })}
-                />
-              </label>
-              <div className="flex gap-2">
-                <button className={button} type="submit">
-                  Enregistrer la table
-                </button>
-                <button
-                  className={button}
-                  type="button"
-                  onClick={() => {
-                    setEditing(null);
-                    setError('');
-                  }}
-                >
-                  Annuler
-                </button>
-              </div>
-            </form>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-rose-200">
-              {error}
-            </p>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            {section.tables.map((t) => {
-              const used = tableOccupancy(plan, section, t.id);
-              return (
-                <article key={t.id} className="min-w-0 rounded-2xl border border-gray-700 bg-gray-900/40 p-4">
-                  <h3 className="break-words font-bold">{t.name}</h3>
-                  <p
-                    className={
-                      t.capacity !== null && used > t.capacity
-                        ? 'mt-1 text-sm text-rose-200'
-                        : 'mt-1 text-sm text-gray-300'
-                    }
-                  >
-                    {used}
-                    {t.capacity !== null ? ` / ${t.capacity}` : ''} places
-                    {t.capacity !== null && used > t.capacity ? ' · capacité dépassée' : ''}
-                  </p>
-                  <details className="mt-2">
-                    <summary className="min-h-11 cursor-pointer py-3 text-sm text-violet-200">
-                      Voir et modifier
-                    </summary>
-                    {guests.filter((g) => assigned(g.id) === t.id).map(guestRow)}
-                    <button
-                      className={button}
-                      onClick={() =>
-                        setEditing({ id: t.id, name: t.name, capacity: t.capacity?.toString() || '' })
-                      }
-                    >
-                      Renommer / capacité
-                    </button>
-                    <button
-                      className={`${button} mt-2`}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            'Supprimer cette table ? Ses invités resteront dans la liste, sans table.',
-                          )
-                        )
-                          update({
-                            ...section,
-                            tables: section.tables.filter((item) => item.id !== t.id),
-                            assignments: section.assignments.filter((a) => a.tableId !== t.id),
-                          });
-                      }}
-                    >
-                      Supprimer la table
-                    </button>
-                  </details>
-                </article>
-              );
-            })}
-          </div>
-          <details className="rounded-xl border border-gray-700 p-4">
-            <summary className="min-h-11 cursor-pointer py-2 text-sm text-violet-200">
-              Placer plusieurs invités
-            </summary>
-            <fieldset className="mt-2">
-              {guests.map((g) => (
-                <label key={g.id} className="flex min-h-11 items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={selectedGuests.includes(g.id)}
-                    onChange={(e) =>
-                      setSelectedGuests(
-                        e.target.checked
-                          ? [...selectedGuests, g.id]
-                          : selectedGuests.filter((id) => id !== g.id),
-                      )
-                    }
-                  />
-                  {g.name} · {g.people} personne(s)
-                </label>
-              ))}
-              <label className="mt-2 block text-sm">
-                Table pour la sélection
-                <select
-                  className={input}
-                  value={section.tables.some((t) => t.id === bulkTable) ? bulkTable : ''}
-                  onChange={(e) => setBulkTable(e.target.value)}
-                >
-                  <option value="">Sans table</option>
-                  {section.tables.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+        </div>
+      )}
+      {!section.enabled && section.tables.length === 0 && !editing && (
+        <p className="text-sm text-gray-400">
+          Aucune table pour cette cérémonie. Créez-en une uniquement si vous prévoyez un placement.
+        </p>
+      )}
+      <>
+        {editing && (
+          <form
+            className="space-y-3 rounded-xl border border-gray-700 p-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const capacity = editing.capacity ? Number(editing.capacity) : null;
+              if (
+                (section.tables.length >= 200 && !section.tables.some((t) => t.id === editing.id)) ||
+                !editing.name.trim() ||
+                (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 1000))
+              ) {
+                setError(
+                  'Indiquez un nom et une capacité valide (1 à 1 000) ou vide. Limite : 200 tables par cérémonie.',
+                );
+                return;
+              }
+              if (
+                section.tables.some(
+                  (t) => t.id !== editing.id && planningTableKey(t.name) === planningTableKey(editing.name),
+                )
+              ) {
+                setError('Une table porte déjà ce nom dans cette cérémonie.');
+                return;
+              }
+              update({
+                ...section,
+                enabled: true,
+                tables: [
+                  ...section.tables.filter((t) => t.id !== editing.id),
+                  { id: editing.id, name: editing.name.trim(), capacity },
+                ],
+              });
+              setEditing(null);
+              setError('');
+            }}
+          >
+            <label className="block text-sm">
+              Nom de la table
+              <input
+                className={input}
+                maxLength={60}
+                required
+                value={editing.name}
+                onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+              />
+            </label>
+            <label className="block text-sm">
+              Nombre de places (facultatif)
+              <input
+                className={input}
+                type="number"
+                min={1}
+                max={1000}
+                value={editing.capacity}
+                onChange={(e) => setEditing({ ...editing, capacity: e.target.value })}
+              />
+            </label>
+            <div className="flex gap-2">
+              <button className={button} type="submit">
+                Enregistrer la table
+              </button>
               <button
-                className={`${button} mt-3`}
-                disabled={!selectedGuests.length}
+                className={button}
+                type="button"
                 onClick={() => {
-                  const ids = selectedGuests.filter((id) => guests.some((g) => g.id === id));
-                  const tableId = section.tables.some((t) => t.id === bulkTable) ? bulkTable : '';
-                  update({
-                    ...section,
-                    assignments: [
-                      ...section.assignments.filter((a) => !ids.includes(a.guestId)),
-                      ...(tableId ? ids.map((guestId) => ({ guestId, tableId })) : []),
-                    ],
-                  });
-                  setSelectedGuests([]);
+                  setEditing(null);
+                  setError('');
                 }}
               >
-                Appliquer le placement
+                Annuler
               </button>
-            </fieldset>
-          </details>
-          <section className="rounded-2xl border border-dashed border-gray-700 p-4">
-            <h3 className="font-bold">Sans table</h3>
-            {guests.filter((g) => !assigned(g.id)).map(guestRow)}
-            {!guests.some((g) => !assigned(g.id)) && (
-              <p className="mt-2 text-sm text-gray-400">Tous les invités de cette cérémonie sont placés.</p>
-            )}
-            {!guests.length && (
-              <p className="mt-2 text-sm text-gray-400">
-                Affectez des invités à cette cérémonie depuis leur fiche, dans « Plus d’options ».
-              </p>
-            )}
-          </section>
-        </>
-      )}
+            </div>
+          </form>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-rose-200">
+            {error}
+          </p>
+        )}
+        {section.enabled && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {section.tables.map((t) => {
+                const used = tableOccupancy(plan, section, t.id);
+                return (
+                  <article
+                    key={t.id}
+                    className="min-w-0 rounded-2xl border border-gray-700 bg-gray-900/40 p-4"
+                  >
+                    <h3 className="break-words font-bold">{t.name}</h3>
+                    <p
+                      className={
+                        t.capacity !== null && used > t.capacity
+                          ? 'mt-1 text-sm text-rose-200'
+                          : 'mt-1 text-sm text-gray-300'
+                      }
+                    >
+                      {used}
+                      {t.capacity !== null ? ` / ${t.capacity}` : ''} places
+                      {t.capacity !== null && used > t.capacity ? ' · capacité dépassée' : ''}
+                    </p>
+                    <details className="mt-2">
+                      <summary className="min-h-11 cursor-pointer py-3 text-sm text-violet-200">
+                        Voir et modifier
+                      </summary>
+                      {guests.filter((g) => assigned(g.id) === t.id).map(guestRow)}
+                      <button
+                        className={button}
+                        onClick={() =>
+                          setEditing({ id: t.id, name: t.name, capacity: t.capacity?.toString() || '' })
+                        }
+                      >
+                        Renommer / capacité
+                      </button>
+                      <button
+                        className={`${button} mt-2`}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              'Supprimer cette table ? Ses invités resteront dans la liste, sans table.',
+                            )
+                          )
+                            update({
+                              ...section,
+                              tables: section.tables.filter((item) => item.id !== t.id),
+                              assignments: section.assignments.filter((a) => a.tableId !== t.id),
+                            });
+                        }}
+                      >
+                        Supprimer la table
+                      </button>
+                    </details>
+                  </article>
+                );
+              })}
+            </div>
+            <details className="rounded-xl border border-gray-700 p-4">
+              <summary className="min-h-11 cursor-pointer py-2 text-sm text-violet-200">
+                Placer plusieurs invités
+              </summary>
+              <fieldset className="mt-2">
+                {guests.map((g) => (
+                  <label key={g.id} className="flex min-h-11 items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={selectedGuests.includes(g.id)}
+                      onChange={(e) =>
+                        setSelectedGuests(
+                          e.target.checked
+                            ? [...selectedGuests, g.id]
+                            : selectedGuests.filter((id) => id !== g.id),
+                        )
+                      }
+                    />
+                    {g.name} · {g.people} personne(s)
+                  </label>
+                ))}
+                <label className="mt-2 block text-sm">
+                  Table pour la sélection
+                  <select
+                    className={input}
+                    value={section.tables.some((t) => t.id === bulkTable) ? bulkTable : ''}
+                    onChange={(e) => setBulkTable(e.target.value)}
+                  >
+                    <option value="">Sans table</option>
+                    {section.tables.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  className={`${button} mt-3`}
+                  disabled={!selectedGuests.length}
+                  onClick={() => {
+                    const ids = selectedGuests.filter((id) => guests.some((g) => g.id === id));
+                    const tableId = section.tables.some((t) => t.id === bulkTable) ? bulkTable : '';
+                    update({
+                      ...section,
+                      assignments: [
+                        ...section.assignments.filter((a) => !ids.includes(a.guestId)),
+                        ...(tableId ? ids.map((guestId) => ({ guestId, tableId })) : []),
+                      ],
+                    });
+                    setSelectedGuests([]);
+                  }}
+                >
+                  Appliquer le placement
+                </button>
+              </fieldset>
+            </details>
+            <details>
+              <summary className="min-h-11 cursor-pointer py-3 text-sm text-gray-400">
+                Options du placement
+              </summary>
+              <button
+                className={button}
+                onClick={() => {
+                  update({ ...section, enabled: false });
+                  setEditing(null);
+                }}
+              >
+                Désactiver le placement
+              </button>
+              <p className="mt-2 text-xs text-gray-400">Les tables et les invités placés seront conservés.</p>
+            </details>
+            <section className="rounded-2xl border border-dashed border-gray-700 p-4">
+              <h3 className="font-bold">Sans table</h3>
+              {guests.filter((g) => !assigned(g.id)).map(guestRow)}
+              {!guests.some((g) => !assigned(g.id)) && (
+                <p className="mt-2 text-sm text-gray-400">Tous les invités de cette cérémonie sont placés.</p>
+              )}
+              {!guests.length && (
+                <p className="mt-2 text-sm text-gray-400">
+                  Affectez des invités à cette cérémonie depuis leur fiche, dans « Plus d’options ».
+                </p>
+              )}
+            </section>
+          </>
+        )}
+      </>
     </section>
   );
 }

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { guidanceLabels } from '@/lib/guest-planning/guidance';
+import { ceremonyKinds } from '@/lib/guest-planning/model';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseReady } from '@/config/supabase';
 import { activeAcquisitionAnswers, acquisitionSubmissionSchema, quantityInputFromAnswers } from '@/lib/acquisition/schema';
@@ -18,6 +20,12 @@ const requestBodyLimit = 24 * 1024;
 const searchSchema = z.object({
   status: z.enum(['new', 'contacted', 'discussion', 'accepted', 'lost']).optional(),
   assignees: z.enum(['1']).optional(),
+  guidance: z.enum(Object.keys(guidanceLabels) as [keyof typeof guidanceLabels, ...(keyof typeof guidanceLabels)[]]).optional(),
+  ceremony: z.enum(ceremonyKinds).optional(),
+  overdue: z.enum(['1']).optional(),
+  dates: z.enum(['unknown']).optional(),
+  sending: z.enum(['soon']).optional(),
+  sort: z.enum(['recent', 'ceremony']).default('recent'),
   page: z.coerce.number().int().min(1).max(100000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -26,6 +34,12 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const parsedQuery = searchSchema.safeParse({
     status: url.searchParams.get('status') || undefined,
+    guidance: url.searchParams.get('guidance') || undefined,
+    ceremony: url.searchParams.get('ceremony') || undefined,
+    overdue: url.searchParams.get('overdue') || undefined,
+    dates: url.searchParams.get('dates') || undefined,
+    sending: url.searchParams.get('sending') || undefined,
+    sort: url.searchParams.get('sort') || undefined,
     assignees: url.searchParams.get('assignees') || undefined,
     page: url.searchParams.get('page') || undefined,
     pageSize: url.searchParams.get('pageSize') || undefined,
@@ -52,16 +66,20 @@ export async function GET(request: Request) {
   const { page, pageSize } = parsedQuery.data;
   const first = (page - 1) * pageSize;
   let query = supabase
-    .from('service_requests')
-    .select('id, lead_id, mode, brief, price_version, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional, commercial_status, production_status, payment_status, assigned_to, follow_up_at, submitted_at, lead:acquisition_leads!service_requests_lead_id_fkey(full_name, phone, phone_e164)', { count: 'exact' })
-    .order('submitted_at', { ascending: false })
-    .order('id', { ascending: false })
-    .range(first, first + pageSize - 1);
+    .from('acquisition_planning_overview')
+    .select('id, mode, brief, price_version, unit_price_cents, quantity_min, quantity_max, estimate_min_cents, estimate_max_cents, provisional, commercial_status, production_status, payment_status, assigned_to, follow_up_at, submitted_at, full_name, phone, phone_e164, list_invitations, list_people, list_unassigned, list_missing_phones, list_ceremony_counts, list_schedule, effective_schedule, next_ceremony_date, guidance_category', { count: 'exact' });
+  if (parsedQuery.data.sort === 'ceremony') query = query.order('next_ceremony_date', { ascending: true, nullsFirst: false });
+  query = query.order('submitted_at', { ascending: false }).order('id', { ascending: false }).range(first, first + pageSize - 1);
+  if (parsedQuery.data.dates) query = query.eq('has_unknown_dates', true);
+  if (parsedQuery.data.sending) query = query.in('brief->>invitationSendTiming', ['this_week', 'two_to_four_weeks']);
+  if (parsedQuery.data.guidance) query = query.eq('guidance_category', parsedQuery.data.guidance);
+  if (parsedQuery.data.ceremony) query = query.contains('effective_schedule', [{ ceremony: parsedQuery.data.ceremony }]);
+  if (parsedQuery.data.overdue) query = query.lte('follow_up_at', new Date().toISOString()).not('commercial_status', 'in', '(accepted,lost)');
   if (parsedQuery.data.status) query = query.eq('commercial_status', parsedQuery.data.status);
 
   const { data, error, count } = await query;
   if (error) return NextResponse.json({ error: 'Impossible de charger les demandes.' }, { status: 503 });
-  return NextResponse.json({ requests: data || [], total: count || 0, page, pageSize });
+  return NextResponse.json({ requests: (data || []).map((row) => ({ ...row, lead: { full_name: row.full_name, phone: row.phone, phone_e164: row.phone_e164 } })), total: count || 0, page, pageSize });
 }
 
 export async function POST(request: Request) {

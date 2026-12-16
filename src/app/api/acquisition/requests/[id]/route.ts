@@ -51,7 +51,11 @@ export async function GET(_request: Request, { params }: RouteContext) {
     .limit(100);
   if (activityError) return NextResponse.json({ error: 'Impossible de charger le suivi de cette demande.' }, { status: 503 });
 
-  return NextResponse.json({ request: data, activities: activities || [] });
+  const { data: planning, error: planningError } = await supabase.from('acquisition_planning_overview')
+    .select('list_invitations, list_people, list_unassigned, list_missing_phones, list_ceremony_counts, list_schedule, effective_schedule, next_ceremony_date, guidance_category, list_updated_at')
+    .eq('id', id).maybeSingle();
+  if (planningError) return NextResponse.json({ error: 'Impossible de charger l’accompagnement. Vérifiez la migration de planification.' }, { status: 503 });
+  return NextResponse.json({ request: { ...data, ...planning }, activities: activities || [] });
 }
 
 export async function PATCH(request: Request, { params }: RouteContext) {

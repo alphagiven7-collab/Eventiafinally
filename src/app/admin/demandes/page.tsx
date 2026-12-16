@@ -2,13 +2,16 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { guidanceLabels, overviewFromRow, planningGuidance, type GuidanceCategory, type PlanningRow } from '@/lib/guest-planning/guidance';
+import { ceremonyKinds, ceremonyLabels, type CeremonyKind } from '@/lib/guest-planning/model';
 import { Button, Card, Input, Select, Skeleton, Space, Table, Tag, Typography } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { acquisitionAmountLabel, acquisitionReference, formatAcquisitionBriefValue } from '@/lib/acquisition/admin-presentation';
 import { DeleteAcquisitionRequestButton } from '@/components/admin/DeleteAcquisitionRequestButton';
 
 type Lead = { full_name: string; phone: string; phone_e164: string };
-type AcquisitionRequest = {
+type AcquisitionRequest = PlanningRow & {
+  follow_up_at: string | null;
   id: string;
   mode: 'quick' | 'full';
   brief: Record<string, unknown>;
@@ -45,6 +48,12 @@ export default function AcquisitionRequestsPage() {
   const [requests, setRequests] = useState<AcquisitionRequest[]>([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<string>();
+  const [guidance, setGuidance] = useState<GuidanceCategory>();
+  const [ceremony, setCeremony] = useState<CeremonyKind>();
+  const [unknownDates, setUnknownDates] = useState(false);
+  const [soon, setSoon] = useState(false);
+  const [overdue, setOverdue] = useState(false);
+  const [sort, setSort] = useState('recent');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [reloadVersion, setReloadVersion] = useState(0);
@@ -55,6 +64,12 @@ export default function AcquisitionRequestsPage() {
     let active = true;
     const params = new URLSearchParams();
     if (status) params.set('status', status);
+    if (guidance) params.set('guidance', guidance);
+    if (ceremony) params.set('ceremony', ceremony);
+    if (overdue) params.set('overdue', '1');
+    if (unknownDates) params.set('dates', 'unknown');
+    if (soon) params.set('sending', 'soon');
+    params.set('sort', sort);
     params.set('page', String(page));
     params.set('pageSize', '20');
     void fetch(`/api/acquisition/requests?${params.toString()}`, { cache: 'no-store' })
@@ -79,7 +94,7 @@ export default function AcquisitionRequestsPage() {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [status, page, reloadVersion]);
+  }, [status, guidance, ceremony, overdue, unknownDates, soon, sort, page, reloadVersion]);
 
   const refresh = () => {
     setError('');
@@ -140,7 +155,16 @@ export default function AcquisitionRequestsPage() {
             style={{ minWidth: 190 }}
             options={Object.entries(commercialLabels).map(([value, label]) => ({ value, label }))}
           />
+          <Select allowClear aria-label="Filtrer par accompagnement" value={guidance} placeholder="Tous les accompagnements" style={{ minWidth: 230 }} options={Object.entries(guidanceLabels).map(([value, label]) => ({ value, label }))} onChange={(value) => { setGuidance(value); setPage(1); setLoading(true); setError(''); }} />
+          <details style={{ flexBasis: '100%' }}><summary style={{ cursor: 'pointer', padding: '8px 0' }}>Dates, cérémonies et relances</summary><div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, paddingTop: 8 }}>
+          <Select allowClear aria-label="Filtrer par cérémonie" value={ceremony} placeholder="Toutes les cérémonies" style={{ minWidth: 200 }} options={ceremonyKinds.map((value) => ({ value, label: ceremonyLabels[value] }))} onChange={(value) => { setCeremony(value); setPage(1); setLoading(true); setError(''); }} />
+          <Select aria-label="Ordre des demandes" value={sort} style={{ minWidth: 210 }} options={[{ value: 'recent', label: 'Demandes récentes' }, { value: 'ceremony', label: 'Prochaine cérémonie' }]} onChange={(value) => { setSort(value); setPage(1); setLoading(true); setError(''); }} />
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={overdue} onChange={(event) => { setOverdue(event.target.checked); setPage(1); setLoading(true); setError(''); }} />Relances dues</label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={unknownDates} onChange={(event) => { setUnknownDates(event.target.checked); setPage(1); setLoading(true); setError(''); }} />Dates à préciser</label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={soon} onChange={(event) => { setSoon(event.target.checked); setPage(1); setLoading(true); setError(''); }} />Envoi souhaité sous 4 semaines</label>
+          </div></details>
         </div>
+        <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>Les filtres portent sur toutes les demandes. La recherche textuelle porte sur la page affichée. Liste gratuite ≠ commande confirmée.</Typography.Paragraph>
       </Card>
 
       {error && <div role="alert" style={{ color: '#b42318' }}>{error} <Button onClick={refresh}>Réessayer</Button></div>}
@@ -152,7 +176,7 @@ export default function AcquisitionRequestsPage() {
             rowKey="id"
             dataSource={filtered}
             pagination={{ current: page, pageSize: 20, total, hideOnSinglePage: true, showSizeChanger: false, onChange: (nextPage) => { setLoading(true); setPage(nextPage); } }}
-            scroll={{ x: 880 }}
+            scroll={{ x: 1280 }}
             locale={{ emptyText: 'Aucune demande reçue.' }}
             columns={[
               {
@@ -170,15 +194,16 @@ export default function AcquisitionRequestsPage() {
                 },
               },
               {
-                title: 'Projet',
-                key: 'project',
-                render: (_, request) => (
-                  <span>
-                    {typeof request.brief.eventType === 'string' ? formatAcquisitionBriefValue(request.brief.eventType, 'eventType') : 'Événement à préciser'}
-                    <br />
-                    <Typography.Text type="secondary">{request.mode === 'full' ? 'Complète' : 'Rapide'} · {typeof request.brief.city === 'string' ? request.brief.city : 'Ville inconnue'}</Typography.Text>
-                  </span>
-                ),
+                title: 'Situation et prochaine action', key: 'guidance', width: 320,
+                render: (_, request) => {
+                  const advice = planningGuidance(request.brief, overviewFromRow(request));
+                  return <div><Tag color="purple">{guidanceLabels[advice.category]}</Tag><p style={{ margin: '6px 0' }}>{advice.action}</p><Typography.Text type="secondary">{request.next_ceremony_date ? `Prochaine cérémonie : ${request.next_ceremony_date}` : 'Dates à préciser'}</Typography.Text></div>;
+                },
+              },
+              {
+                title: 'Liste enregistrée', key: 'planning',
+                render: (_, request) => request.list_invitations == null ? <Typography.Text type="secondary">Pas de liste liée · avancement déclaré : {formatAcquisitionBriefValue(request.brief.guestListPreparation, 'guestListPreparation')}</Typography.Text>
+                  : <span>{request.list_people} personnes uniques<br />{request.list_invitations} invitations prévues<br /><Typography.Text type="secondary">{request.list_unassigned} affectation(s) à préciser</Typography.Text></span>,
               },
               {
                 title: 'Estimation · non encaissée',

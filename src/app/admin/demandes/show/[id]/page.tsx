@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import PlanningGuidanceCard from '@/components/admin/PlanningGuidanceCard';
+import type { PlanningRow } from '@/lib/guest-planning/guidance';
 import { useParams, useRouter } from 'next/navigation';
 import { Alert, Button, Card, Input, Select, Skeleton, Space, Tag, Typography, message } from 'antd';
 import { ArrowLeftOutlined, PhoneOutlined, WhatsAppOutlined } from '@ant-design/icons';
@@ -16,7 +18,7 @@ const { TextArea } = Input;
 
 type Lead = { full_name: string; phone: string; phone_e164: string };
 type Activity = { id: string; actor_id: string | null; activity_type: string; message: string | null; details: Record<string, unknown>; created_at: string };
-type AcquisitionRequest = {
+type AcquisitionRequest = PlanningRow & {
   id: string;
   lead: Lead | Lead[] | null;
   mode: 'quick' | 'full';
@@ -222,7 +224,9 @@ export default function AcquisitionRequestDetailsPage() {
         </Card>
       </div>
 
-      <Card title="Brief transmis" extra={<Tag color={request.mode === 'full' ? 'purple' : 'blue'}>{request.mode === 'full' ? 'Demande complète' : 'Demande rapide'}</Tag>} style={{ borderRadius: 16 }}>
+      <PlanningGuidanceCard request={request} />
+
+      <Card title="Réponses et informations déclarées" extra={<Tag color={request.mode === 'full' ? 'purple' : 'blue'}>{request.mode === 'full' ? 'Demande complète' : 'Demande rapide'}</Tag>} style={{ borderRadius: 16 }}>
         <div style={{ display: 'grid', gap: 0 }}>
           {Object.entries(request.brief)
             .filter(([key]) => key !== 'skippedSteps')

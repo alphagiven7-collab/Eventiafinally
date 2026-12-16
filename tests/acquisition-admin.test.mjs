@@ -57,6 +57,9 @@ function fixture({ role = 'super_admin', signedIn = true, missing = false, datab
         delete() { call.operation = 'delete'; return query; },
         eq(...args) { call.filters.push(args); return query; },
         in(...args) { call.filters.push(args); return query; },
+        contains(...args) { call.filters.push(args); return query; },
+        lte(...args) { call.filters.push(args); return query; },
+        not(...args) { call.filters.push(args); return query; },
         order() { return query; },
         limit() { return query; },
         range(...args) { call.range = args; return query; },
@@ -175,7 +178,7 @@ test('server pagination reaches requests beyond the first hundred', async () => 
   const body = await response.json();
   assert.equal(body.total, 143);
   assert.equal(body.page, 6);
-  const query = f.calls.find((call) => call.table === 'service_requests');
+  const query = f.calls.find((call) => call.table === 'acquisition_planning_overview');
   assert.deepEqual(query.range, [100, 119]);
   assert.deepEqual(query.filters, [['commercial_status', 'new']]);
   assert.deepEqual(query.select[1], { count: 'exact' });
@@ -213,4 +216,22 @@ test('new assessment responses and invitation bands have readable admin labels',
   const request = { brief: { quantityBand: 'over_300' }, quantity_min: 350, quantity_max: 350, estimate_min_cents: 10500, estimate_max_cents: 10500, provisional: false };
   assert.match(presentation.acquisitionAmountLabel(request), /indicative/);
   assert.equal(presentation.acquisitionQuantityLabel(request), 'Plus de 300 invitations · base de calcul : 350');
+});
+
+
+test('planning filters and ceremony allocation are applied to the complete admin query before pagination', async () => {
+  const f = fixture();
+  const response = await f.collection.GET(new Request('https://eventia.test/api/acquisition/requests?guidance=accompany&ceremony=civil&overdue=1&page=2'));
+  assert.equal(response.status, 200);
+  const query = f.calls.find((call) => call.table === 'acquisition_planning_overview');
+  assert.deepEqual(query.range, [20,39]);
+  assert.ok(query.filters.some(([key,value]) => key === 'guidance_category' && value === 'accompany'));
+  assert.ok(query.filters.some(([key,value]) => key === 'effective_schedule' && value[0].ceremony === 'civil'));
+  assert.ok(query.filters.some(([key]) => key === 'follow_up_at'));
+  assert.equal((await f.collection.GET(new Request('https://eventia.test/api/acquisition/requests?guidance=unknown'))).status,400);
+  for (const options of [{ signedIn:false },{role:'organizer'},{role:'staff'}]) {
+    const restricted = fixture(options);
+    assert.ok([401,403].includes((await restricted.collection.GET(new Request('https://eventia.test/api/acquisition/requests'))).status));
+    assert.equal(restricted.calls.some((call) => call.table === 'acquisition_planning_overview'),false);
+  }
 });

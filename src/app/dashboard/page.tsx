@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui';
@@ -382,6 +383,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
+          <Link href="/ma-liste" className="mb-5 block rounded-2xl border border-violet-200 bg-violet-50 p-4 text-sm text-violet-900 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-100"><strong>Ma liste d’invités gratuite</strong><span className="mt-1 block">Organiser les invités par cérémonie, sans créer ni envoyer d’invitations.</span></Link>
           {/* Formulaire création rapide */}
           {needsPermission && (
             <EventPermission

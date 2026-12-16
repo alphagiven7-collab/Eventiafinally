@@ -1,0 +1,160 @@
+import { z } from 'zod';
+
+export const ceremonyKinds = ['customary', 'civil', 'religious'] as const;
+export type CeremonyKind = (typeof ceremonyKinds)[number];
+export const ceremonyLabels: Record<CeremonyKind, string> = {
+  customary: 'Mariage coutumier',
+  civil: 'Mariage civil',
+  religious: 'Mariage religieux',
+};
+export const calendarDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }, 'Date invalide');
+export const weddingScheduleSchema = z
+  .array(
+    z
+      .object({
+        ceremony: z.enum(ceremonyKinds),
+        date: calendarDate.nullable(),
+      })
+      .strict(),
+  )
+  .max(3)
+  .refine(
+    (items) => new Set(items.map((item) => item.ceremony)).size === items.length,
+    'Cérémonie en double',
+  );
+export const planningGuestSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: z.string().trim().min(1).max(100),
+    people: z.number().int().min(1).max(100),
+    group: z.string().trim().max(60),
+    phone: z
+      .string()
+      .trim()
+      .max(30)
+      .regex(/^[+\d\s().-]*$/),
+    ceremonies: z
+      .array(z.enum(ceremonyKinds))
+      .max(3)
+      .refine((items) => new Set(items).size === items.length),
+  })
+  .strict();
+export const guestPlanSchema = z
+  .object({
+    schedule: weddingScheduleSchema,
+    guests: z
+      .array(planningGuestSchema)
+      .max(1000)
+      .refine((items) => new Set(items.map((item) => item.id)).size === items.length, 'Invité en double'),
+  })
+  .strict()
+  .superRefine((plan, context) => {
+    const ceremonies = new Set(plan.schedule.map((item) => item.ceremony));
+    if (plan.guests.some((guest) => guest.ceremonies.some((ceremony) => !ceremonies.has(ceremony)))) {
+      context.addIssue({ code: 'custom', message: 'Une affectation vise une cérémonie non sélectionnée.' });
+    }
+  });
+export type WeddingSchedule = z.infer<typeof weddingScheduleSchema>;
+export type PlanningGuest = z.infer<typeof planningGuestSchema>;
+export type GuestPlan = z.infer<typeof guestPlanSchema>;
+export type SavedGuestPlan = { document: GuestPlan; version: number; request_id: string | null };
+export const emptyGuestPlan: GuestPlan = { schedule: [], guests: [] };
+
+export function summarizeGuestPlan(plan: GuestPlan) {
+  return {
+    people: plan.guests.reduce((total, guest) => total + guest.people, 0),
+    invitations: plan.guests.length,
+    missingPhones: plan.guests.filter((guest) => !guest.phone.trim()).length,
+    unassigned: plan.guests.filter((guest) => !guest.ceremonies.length).length,
+    ceremonies: plan.schedule.map((item) => {
+      const guests = plan.guests.filter((guest) => guest.ceremonies.includes(item.ceremony));
+      return {
+        ...item,
+        people: guests.reduce((total, guest) => total + guest.people, 0),
+        invitations: guests.length,
+      };
+    }),
+  };
+}
+
+export function assignCeremonies(plan: GuestPlan, ids: string[], ceremonies: CeremonyKind[]): GuestPlan {
+  return {
+    ...plan,
+    guests: plan.guests.map((guest) =>
+      ids.includes(guest.id) ? { ...guest, ceremonies: [...ceremonies] } : guest,
+    ),
+  };
+}
+
+export function updateSchedule(plan: GuestPlan, schedule: WeddingSchedule): GuestPlan {
+  const selected = new Set(schedule.map((item) => item.ceremony));
+  return {
+    schedule,
+    guests: plan.guests.map((guest) => ({
+      ...guest,
+      ceremonies: guest.ceremonies.filter((item) => selected.has(item)),
+    })),
+  };
+}
+
+// Every household is one planned invitation, regardless of how many ceremonies it attends.
+// These counts never create billable invitations or grant publication / sending permissions.
+export function guestPlanCsv(plan: GuestPlan): string {
+  const cell = (value: string | number) =>
+    `"${String(value)
+      .replace(/^\s*[=+@-]|^[\t\r\n]/, "'$&")
+      .replaceAll('"', '""')}"`;
+  const rows = [
+    [
+      'Invité / foyer',
+      'Personnes',
+      'Groupe',
+      'Téléphone',
+      ...ceremonyKinds.map((kind) => ceremonyLabels[kind]),
+    ],
+    ...plan.guests.map((guest) => [
+      guest.name,
+      guest.people,
+      guest.group,
+      guest.phone,
+      ...ceremonyKinds.map((kind) => (guest.ceremonies.includes(kind) ? 'Oui' : '')),
+    ]),
+  ];
+  return '\uFEFF' + rows.map((row) => row.map(cell).join(';')).join('\r\n');
+}
+
+export function planningHandoff(schedule: WeddingSchedule, requestKey: string, now = Date.now()) {
+  return { schedule, requestKey, expiresAt: now + 24 * 60 * 60 * 1000 };
+}
+
+const estimateContextSchema = z
+  .object({
+    invitations: z.number().int().min(1).max(1000),
+    schedule: weddingScheduleSchema,
+    ready: z.boolean(),
+    expiresAt: z.number(),
+  })
+  .strict();
+export function planningEstimateContext(plan: GuestPlan, now = Date.now()) {
+  const summary = summarizeGuestPlan(plan);
+  return {
+    invitations: summary.invitations,
+    schedule: plan.schedule,
+    ready: summary.invitations > 0 && summary.unassigned === 0 && summary.missingPhones === 0,
+    expiresAt: now + 60 * 60 * 1000,
+  };
+}
+export function readPlanningEstimateContext(raw: string, now = Date.now()) {
+  try {
+    const result = estimateContextSchema.safeParse(JSON.parse(raw));
+    return result.success && result.data.expiresAt > now ? result.data : null;
+  } catch {
+    return null;
+  }
+}

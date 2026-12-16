@@ -2,6 +2,7 @@ import { formatAcquisitionUsd } from './pricing';
 import { whatsAppChatUrl } from '../whatsapp/admin-contact';
 
 export const acquisitionBriefLabels: Record<string, string> = {
+  weddingSchedule: 'Cérémonies et dates déclarées', planningGoal: 'Prochaine étape choisie',
   eventType: 'Événement', dateMode: 'Type de date', eventDate: 'Date', eventPeriod: 'Période envisagée',
   city: 'Ville', cityUnknown: 'Ville inconnue', budgetStatus: 'Budget prévisionnel',
   venueStatus: 'Réservation du lieu', venueAddress: 'Adresse du lieu', providerStatus: 'Prestataires principaux',
@@ -33,6 +34,7 @@ const quantityBandLabels: Record<string, string> = {
 };
 
 const valueLabels: Record<string, Record<string, string>> = {
+  planningGoal: { organize: 'Organiser gratuitement la liste', create: 'Préparer les invitations', help: 'Être accompagné sur WhatsApp' },
   eventType: { wedding: 'Mariage', birthday: 'Anniversaire', conference: 'Conférence', baptism: 'Baptême', baby_shower: 'Baby shower', graduation: 'Diplôme', engagement: 'Fiançailles', religious: 'Événement religieux', other: 'Autre événement' },
   dateMode: { exact: 'Date précise', period: 'Période envisagée', unknown: 'À préciser' },
   budgetStatus: { defined: 'Déjà défini', in_progress: 'En cours', not_defined: 'Pas encore' },

@@ -1,6 +1,6 @@
 import { acquisitionAnswersSchema, answersForLocalDraft, type AcquisitionAnswers } from './schema';
 
-export type AcquisitionResumeStage = 'questions' | 'confirmation';
+export type AcquisitionResumeStage = 'questions' | 'confirmation' | 'ceremonies' | 'recommendation' | 'production';
 
 export const ACQUISITION_DRAFT_LIFETIME = 24 * 60 * 60 * 1000;
 
@@ -43,12 +43,12 @@ export function restoreAcquisitionDraft(raw: string, questionCount: number, now 
     const stage = legacyResultStage || (savedStage === 'questions' && rawQuestionIndex === questionCount)
       ? 'confirmation'
       : savedStage;
-    if (stage !== 'questions' && stage !== 'confirmation') return null;
+    if (!['questions', 'confirmation', 'ceremonies', 'recommendation', 'production'].includes(String(stage))) return null;
     const parsed = acquisitionAnswersSchema.safeParse(saved.answers);
     if (!parsed.success) return null;
     return acquisitionDraft({
       reference: saved.reference,
-      stage,
+      stage: stage as AcquisitionResumeStage,
       questionIndex: clampIndex(rawQuestionIndex, questionCount - 1),
       answers: parsed.data,
     }, now);

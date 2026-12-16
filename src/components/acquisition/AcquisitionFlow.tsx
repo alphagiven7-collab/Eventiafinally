@@ -7,7 +7,9 @@ import {
   Check,
   LoaderCircle,
 } from 'lucide-react';
-import Link from 'next/link';
+import PostEstimateEvaluation from '@/components/acquisition/PostEstimateEvaluation';
+import { planningHandoff, readPlanningEstimateContext } from '@/lib/guest-planning/model';
+import { TEAM_WHATSAPP_URL } from '@/constants/contact';
 import { StoryArt } from '@/components/brand/StoryArt';
 import {
   activeAcquisitionAnswers,
@@ -125,6 +127,22 @@ export default function AcquisitionFlow() {
   }, []);
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('from') !== 'list') return;
+    try {
+      const context = readPlanningEstimateContext(sessionStorage.getItem('eventia-planning-estimate-v1') || 'null');
+      if (!context) return;
+      // Explicit return from the list; no names or phone numbers are copied into browser recovery.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setAnswers((current) => ({ ...current, eventType: 'wedding', weddingSchedule: context.schedule,
+        quantityMode: 'exact', quantity: context.invitations, quantityBand: undefined,
+        guestListPreparation: context.ready ? 'complete_with_phones' : 'few_names',
+        skippedSteps: current.skippedSteps?.filter((step) => step !== 'quantity'),
+      }));
+      sessionStorage.removeItem('eventia-planning-estimate-v1');
+    } catch { /* Optional context; the evaluation remains usable. */ }
+  }, []);
+
+  useEffect(() => {
     if (!reference || stage === 'complete') return;
     try {
       window.sessionStorage.setItem(FLOW_STATE_KEY, JSON.stringify(acquisitionDraft({
@@ -210,8 +228,8 @@ export default function AcquisitionFlow() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           idempotencyKey: ensureRequestKey(),
-          mode: 'quick',
-          answers: activeAcquisitionAnswers(nextAnswers, 'quick'),
+          mode: nextAnswers.planningGoal === 'create' ? 'full' : 'quick',
+          answers: activeAcquisitionAnswers(nextAnswers, nextAnswers.planningGoal === 'create' ? 'full' : 'quick'),
           contact: {
             name: nextContact.name.trim(),
             phone: normalizeAcquisitionPhone(nextContact.phone) || nextContact.phone.trim(),
@@ -354,11 +372,23 @@ export default function AcquisitionFlow() {
     }
   };
 
-  const finish = () => {
-    if (saving || savingRef.current || error) return;
-    completeEvaluation();
+  const persistStage = async (nextAnswers: AcquisitionAnswers, nextStage: AcquisitionResumeStage) => {
+    if (!await saveRequest(nextAnswers)) return;
+    setAnswers(nextAnswers); setStage(nextStage); setResumeStage(nextStage);
   };
-
+  const requestHelp = async () => {
+    const next: AcquisitionAnswers = { ...answers, planningGoal: 'help' };
+    if (await saveRequest(next)) { setAnswers(next); completeEvaluation(); }
+  };
+  const openFreeList = async () => {
+    const next = { ...answers, planningGoal: 'organize' as const };
+    if (!await saveRequest(next)) return;
+    setAnswers(next);
+    try {
+      sessionStorage.setItem('eventia-planning-handoff-v1', JSON.stringify(planningHandoff(answers.weddingSchedule || [], keyRef.current)));
+    } catch { /* The list still works without automatic request linking. */ }
+    window.location.assign('/ma-liste');
+  };
   const currentQuestion = questions[questionIndex];
   const estimateText = estimate?.totalMaxCents != null ? formatAcquisitionUsd(estimate.totalMaxCents) : undefined;
 
@@ -366,6 +396,7 @@ export default function AcquisitionFlow() {
     if (currentQuestion.id === 'quantity') {
       return (
         <div className="grid gap-2 sm:grid-cols-2">
+          {answers.quantity && !answers.quantityBand && <div className="space-y-3 rounded-xl border border-violet-600 p-4 sm:col-span-2"><p className="text-sm text-violet-100">Votre liste prévoit {answers.quantity} invitation(s), une par foyer. Ce nombre n’est pas une commande.</p><button type="button" className="min-h-12 w-full rounded-xl bg-violet-600 px-4 text-sm font-bold disabled:opacity-50" disabled={saving} onClick={() => void chooseAnswer('quantity', answers.quantity!)}>Utiliser le nombre de ma liste</button><p className="text-xs text-gray-400">Ou choisir une tranche ci-dessous.</p></div>}
           {quantityBands.map((band) => (
             <Choice
               key={band.value}
@@ -478,25 +509,28 @@ export default function AcquisitionFlow() {
                 <p className="mt-2 text-2xl font-extrabold text-white sm:text-3xl">{estimateText ? `Jusqu’à ${estimateText}` : 'À préciser ensemble'}</p>
                 {answers.quantityBand === 'over_300' && <p className="mt-2 text-xs text-violet-200">Estimation calculée sur 350 invitations.</p>}
               </div>
-              <Link href="/exemples" className="mt-4 inline-flex min-h-11 items-center rounded-xl border border-violet-400/40 px-4 py-2 text-sm font-semibold text-violet-200 hover:bg-violet-950/60">
-                Voir nos modèles d’invitations
-              </Link>
+              <p className="mt-4 text-sm leading-relaxed text-gray-300">Une estimation n’est pas une commande. Précisons maintenant vos cérémonies pour vous proposer la prochaine étape adaptée, sans choisir de modèle.</p>
               {error && <ErrorMessage>{error}</ErrorMessage>}
             </section>
           )}
+
+          <PostEstimateEvaluation stage={stage} answers={answers} onChange={setAnswers} saving={saving} error={error}
+            onFreeList={() => void openFreeList()} onPrepare={() => void persistStage({ ...answers, planningGoal: 'create' }, 'production')}
+            onHelp={() => void requestHelp()} />
 
           {stage === 'complete' && (
             <section className="pt-12 text-center">
               <StoryArt name="photos" alt="" className="mx-auto mb-4 h-32 w-40 object-contain" />
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-violet-500/15 text-violet-300"><Check className="h-8 w-8" /></div>
               <h1 tabIndex={-1} className="mt-5 text-2xl font-extrabold outline-none sm:text-3xl">Merci, votre demande est enregistrée.</h1>
-              <p className="mt-3 text-sm text-gray-300">Référence : {reference}. Notre équipe vous contactera sur WhatsApp.</p>
+              <p className="mt-3 text-sm text-gray-300">Référence : {reference}. Notre équipe vous contactera sur WhatsApp. Votre demande n’est pas une commande confirmée.</p>
+              <a className="mt-5 inline-flex min-h-12 items-center rounded-xl border border-violet-500 px-4 text-sm font-semibold text-violet-200" href={`${TEAM_WHATSAPP_URL}?text=${encodeURIComponent(`Bonjour, je souhaite échanger sur ma demande Eventia ${reference}.`)}`} target="_blank" rel="noopener noreferrer">Échanger avec Eventia</a>
             </section>
           )}
         </div>
       </main>
 
-      {stage !== 'complete' && !keyboardOpen && (
+      {stage !== 'complete' && stage !== 'recommendation' && !keyboardOpen && (
         <footer
           className="fixed inset-x-0 bottom-0 z-20 border-t border-violet-900/70 bg-gray-950/95 px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur"
         >
@@ -512,9 +546,11 @@ export default function AcquisitionFlow() {
                 <button type="button" onClick={() => void skipRemainingQuestions()} disabled={saving} className="min-h-12 rounded-xl bg-violet-700 px-3 text-sm font-bold text-white disabled:opacity-50">Passer le reste</button>
               </div>
             )}
+            {stage === 'ceremonies' && <div className="flex gap-2"><button className="min-h-12 rounded-xl border border-gray-700 px-3 text-sm" onClick={() => { setError(''); setStage('confirmation'); }}>Retour</button><button className="min-h-12 flex-1 rounded-xl bg-violet-600 px-4 text-sm font-bold disabled:opacity-50" disabled={saving} onClick={() => void persistStage({ ...answers, eventType: 'wedding' }, 'recommendation')}>{saving ? 'Enregistrement…' : 'Voir ma prochaine étape'}</button></div>}
+            {stage === 'production' && <div className="flex gap-2"><button className="min-h-12 rounded-xl border border-gray-700 px-3 text-sm" disabled={saving} onClick={() => { setError(''); setStage('recommendation'); }}>Retour</button><button className="min-h-12 flex-1 rounded-xl bg-violet-600 px-4 py-3 text-sm font-bold disabled:opacity-50" disabled={saving} onClick={async () => { if (await saveRequest(answers)) completeEvaluation(); }}>Transmettre à l’équipe</button></div>}
             {stage === 'confirmation' && (
-              <button type="button" onClick={finish} disabled={saving || Boolean(error)} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-3 text-base font-extrabold text-white shadow-lg shadow-violet-950/60 transition hover:brightness-110 disabled:opacity-50">
-                Terminer ma demande <ArrowRight className="h-5 w-5" />
+              <button type="button" onClick={() => { setError(''); setStage('ceremonies'); setResumeStage('ceremonies'); }} disabled={saving} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-3 text-base font-extrabold text-white shadow-lg shadow-violet-950/60 transition hover:brightness-110 disabled:opacity-50">
+                Préciser mes cérémonies <ArrowRight className="h-5 w-5" />
               </button>
             )}
           </div>

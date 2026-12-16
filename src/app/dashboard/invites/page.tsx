@@ -1480,6 +1480,7 @@ function GuestManagementContent() {
                 onClose={() => setTableImportOpen(false)}
               >
                 <TableCsvUpdater
+                  onCreateTables={saveTables}
                   standalone
                   key={selectedEventId}
                   eventId={selectedEventId}

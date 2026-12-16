@@ -10,16 +10,19 @@ export default function TableCsvUpdater({
   tables,
   onUpdated,
   standalone = false,
+  onCreateTables,
 }: {
   eventId: string;
   guests: Guest[];
   tables: NonNullable<EventWithSettings['tables']>;
   onUpdated: () => Promise<void>;
   standalone?: boolean;
+  onCreateTables?: (tables: NonNullable<EventWithSettings['tables']>) => Promise<boolean>;
 }) {
   const [text, setText] = useState(''),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState('');
+  const [createMissing, setCreateMissing] = useState(false);
   const uploadInput = useRef<HTMLInputElement>(null);
   const pending = useRef(false);
   const mounted = useRef(true);
@@ -39,7 +42,14 @@ export default function TableCsvUpdater({
     URL.revokeObjectURL(url);
   };
   const apply = async () => {
-    if (pending.current || !preview || preview.issues.length || !preview.changes.length) return;
+    if (
+      pending.current ||
+      !preview ||
+      preview.fatal ||
+      !preview.changes.length ||
+      (preview.newTables.length > 0 && (!createMissing || !onCreateTables))
+    )
+      return;
     pending.current = true;
     setBusy(true);
     setMessage('');
@@ -53,7 +63,7 @@ export default function TableCsvUpdater({
         .select('payload')
         .eq('event_id', eventId)
         .maybeSingle();
-      const currentTables = settings.data?.payload?.tables;
+      const currentTables = settings.data?.payload?.tables ?? [];
       if (
         settings.error ||
         !Array.isArray(currentTables) ||
@@ -61,8 +71,10 @@ export default function TableCsvUpdater({
       )
         throw Error('Les tables ont changé. Rechargez la page avant de confirmer.');
       const checked = previewTableCsv(text, latest.guests, tables);
-      if (checked.issues.length || JSON.stringify(checked.changes) !== JSON.stringify(preview.changes))
+      if (checked.fatal || JSON.stringify(checked) !== JSON.stringify(preview))
         throw Error('La liste a changé. Rechargez-la puis vérifiez à nouveau le fichier.');
+      if (checked.newTables.length && !(await onCreateTables!([...tables, ...checked.newTables])))
+        throw Error('Les nouvelles tables n’ont pas pu être créées. Aucun placement modifié.');
       // Each mutation is scoped to the selected invitation and original table.
       for (const change of checked.changes) {
         const old = latest.guests.find((g) => g.id === change.id)!;
@@ -82,7 +94,9 @@ export default function TableCsvUpdater({
         done++;
       }
       setText('');
-      setMessage(`${done} table(s) d’invités mise(s) à jour. Aucune autre information modifiée.`);
+      setMessage(
+        `${done} placement(s) mis à jour.${checked.issues.length ? ` ${checked.issues.length} ligne(s) à corriger dans le fichier.` : ''} Aucun invité ajouté.`,
+      );
     } catch (e) {
       setMessage(
         `${done} modification(s) enregistrée(s). ${e instanceof Error ? e.message : 'Import indisponible.'}`,
@@ -131,6 +145,7 @@ export default function TableCsvUpdater({
               e.target.value = '';
               if (!f) return;
               setText('');
+              setCreateMissing(false);
               setMessage('');
               if (f.size > 2_000_000) {
                 setMessage('Fichier limité à 2 Mo.');
@@ -146,13 +161,44 @@ export default function TableCsvUpdater({
         </div>
         {preview && (
           <>
-            <p>{preview.changes.length} changement(s) proposé(s).</p>
+            <p className="font-semibold">{preview.changes.length} placement(s) prêt(s) à appliquer.</p>
+            {preview.newTables.length > 0 && (
+              <div className="rounded-xl bg-violet-50 p-3 text-violet-950">
+                <p className="font-semibold">{preview.newTables.length} nouvelle(s) table(s)</p>
+                <p className="my-2 text-xs">
+                  {preview.newTables.map((t) => `${t.name} (${t.seats} places)`).join(' · ')}
+                </p>
+                <label className="flex min-h-11 items-center gap-2">
+                  <input
+                    type="checkbox"
+                    disabled={busy || !onCreateTables}
+                    checked={createMissing}
+                    onChange={(e) => setCreateMissing(e.target.checked)}
+                  />
+                  Créer ces tables et appliquer les placements
+                </label>
+              </div>
+            )}
+            {preview.warnings.length > 0 && (
+              <div role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">
+                <p className="font-semibold">Capacité à vérifier — l’import reste possible</p>
+                {preview.warnings.map((w) => (
+                  <p key={w} className="text-xs">
+                    {w}
+                  </p>
+                ))}
+              </div>
+            )}
             {preview.issues.length > 0 && (
               <div role="alert" className="text-red-600">
                 {preview.issues.slice(0, 20).map((s, i) => (
                   <p key={i}>{s}</p>
                 ))}
-                <p>Corrigez le fichier avant de confirmer.</p>
+                <p>
+                  {preview.fatal
+                    ? 'Corrigez le format du fichier.'
+                    : 'Ces lignes seront ignorées. Les placements reconnus restent applicables.'}
+                </p>
               </div>
             )}
             <ul className="max-h-64 space-y-2 overflow-auto">
@@ -164,11 +210,16 @@ export default function TableCsvUpdater({
             </ul>
             <button
               type="button"
-              disabled={busy || preview.issues.length > 0 || !preview.changes.length}
+              disabled={
+                busy ||
+                preview.fatal ||
+                !preview.changes.length ||
+                (preview.newTables.length > 0 && (!createMissing || !onCreateTables))
+              }
               onClick={() => void apply()}
               className="min-h-11 rounded-lg bg-violet-600 px-4 text-white disabled:opacity-50"
             >
-              {busy ? 'Mise à jour…' : 'Confirmer les changements de tables'}
+              {busy ? 'Mise à jour…' : `Appliquer les ${preview.changes.length} placement(s)`}
             </button>
           </>
         )}

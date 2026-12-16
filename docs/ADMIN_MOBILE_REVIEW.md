@@ -26,7 +26,7 @@ Réduire les fonctions exposées simultanément sans retirer les fonctions exist
 - Schéma Supabase, tâches de nettoyage, suppressions de comptes/médias et règles tarifaires.
 - Droits d’envoi, import contrôlé des préparations, création des liens, réponses RSVP et destinataires WhatsApp.
 - Le choix d’un CSV produit toujours un aperçu, sans écriture avant confirmation.
-- L’import des tables garde ses limites existantes : écritures séquentielles, homonymes bloqués et aucune création de table automatique.
+- L’import des tables garde ses limites existantes : écritures séquentielles et homonymes écartés. Depuis la simplification suivante, les tables manquantes peuvent être créées sur confirmation explicite, les lignes reconnues restent applicables et les dépassements de capacité sont des avertissements.
 
 ## Vérifications et limites
 Essais locaux avec données fictives sur téléphone et bureau : séparation des tâches, ajout/import en dialogue, sélection, filtres, liens historiques tool=import et tab=rsvps, changement d’invitation, pagination et affichage sans débordement horizontal sur les pages examinées. Contrôle du CSV tables conservant strictement sa colonne cible.

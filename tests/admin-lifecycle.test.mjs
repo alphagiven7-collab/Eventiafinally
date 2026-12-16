@@ -46,12 +46,15 @@ test('table CSV only proposes existing guests and preserves empty tables', () =>
   assert.equal(previewTableCsv('nom,table\nInconnu,Amis', [guest], tables).issues.length, 1);
   assert.equal(previewTableCsv(tableCsvTemplate([guest]), [guest], tables).changes.length, 0);
 });
-test('table CSV blocks homonyms, duplicate targets, mismatched ids and excess capacity', () => {
+test('table CSV blocks homonyms, duplicate targets, mismatched ids; capacity only warns', () => {
   const other = { ...guest, id: '20000000-0000-4000-8000-000000000001' };
   assert.equal(previewTableCsv('nom,table\nAline,Amis', [guest, other], tables).issues.length, 1);
   assert.equal(previewTableCsv('nom,table\nAline,Amis\nAline,Parents', [guest], tables).issues.length, 1);
   assert.equal(previewTableCsv(`id,nom,table\n${guest.id},Patrick,Amis`, [guest], tables).issues.length, 1);
-  assert.equal(previewTableCsv('nom,table\nAline,Amis', [{ ...guest, adults: 5 }], tables).issues.length, 1);
+  assert.equal(
+    previewTableCsv('nom,table\nAline,Amis', [{ ...guest, adults: 5 }], tables).warnings.length,
+    1,
+  );
 });
 test('deletion API checks admin, same-origin, selected ids and explicit acknowledgement', async () => {
   let calls = 0;
@@ -180,4 +183,19 @@ test('media worker fails closed before a migration is installed', async () => {
     },
   });
   assert.deepEqual(await runMediaRetention(), { enabled: false, reason: 'migration_031_required' });
+});
+
+test('table CSV accepts partial files, normalizes tables and suggests new tables with projected capacity', () => {
+  const result = previewTableCsv('nom;table\nAline;  TABLE amis  \nInconnu;Parents', [guest], tables);
+  assert.equal(result.changes.length, 1);
+  assert.equal(result.changes[0].after, 'Amis');
+  assert.equal(result.issues.length, 1);
+  assert.equal(result.fatal, false);
+  const created = previewTableCsv('nom,table\nAline,Nouvelle', [{ ...guest, adults: 3 }], tables);
+  assert.deepEqual(created.newTables, [{ name: 'Nouvelle', seats: 3 }]);
+  assert.equal(created.issues.length, 0);
+  const duplicate = previewTableCsv('nom,table\nAline,Nouvelle\nAline,Autre', [guest], tables);
+  assert.equal(duplicate.changes.length, 0);
+  assert.equal(duplicate.newTables.length, 0);
+  assert.equal(previewTableCsv('nom,autre\nAline,x', [guest], tables).fatal, true);
 });

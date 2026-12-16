@@ -29,7 +29,7 @@ Les références Supabase Storage supprimées sont mises en file. Le worker ne s
 
 ## CSV de placement
 
-Dans le gestionnaire d’envoi, Importer → Mettre à jour les tables uniquement. Le modèle contient `id,nom,table`. Identifiant prioritaire ; sinon nom normalisé unique dans l’invitation choisie. Noms ambigus, divergences nom/ID, doublons de cible et tables inexistantes bloquent la confirmation. Une cellule table vide conserve l’affectation. Les capacités sont vérifiées avec le placement projeté et les tables/guests sont relus avant l’exécution.
+Dans le gestionnaire d’envoi, Tables → Importer les tables (CSV). Le modèle contient `id,nom,table`. Identifiant prioritaire ; sinon nom normalisé unique dans l’invitation choisie. Noms ambigus, divergences nom/ID et doublons de cible sont écartés ; les lignes reconnues restent applicables. Les tables manquantes sont proposées dans l’aperçu et créées uniquement sur accord explicite, avec la capacité nécessaire aux placements proposés. Une cellule table vide conserve l’affectation. Les dépassements de capacité sont signalés sans bloquer ; la capacité existante n’est pas changée. Les tables/guests sont relus avant l’exécution.
 
 Seule la colonne `guests.table_number` est mise à jour, avec filtres invitation, ID et ancienne table. Aucun invité n’est créé ; téléphone, lien/token, groupe, statut et réponse restent inchangés. Les lignes sont enregistrées séquentiellement : une interruption peut donc laisser une partie des lignes modifiée ; le nombre est indiqué, la liste rechargée, et une nouvelle vérification est nécessaire. Ce n’est pas un import global atomique. Les autres éditeurs de tables existants ne partagent pas de verrou transactionnel : une concurrence simultanée reste à éviter.
 

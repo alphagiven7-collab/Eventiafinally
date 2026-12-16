@@ -6,18 +6,22 @@ export function previewTableCsv(text: string, guests: Guest[], tables: { name: s
   const rows = parseCsv(text);
   const issues: string[] = [];
   const changes: TableChange[] = [];
+  const warnings: string[] = [];
+  const newTables: { name: string; seats: number }[] = [];
+  const result = (fatal = false) => ({ changes, issues, warnings, newTables, fatal });
   const header = rows.shift()?.cells.map(normalizeGuestName) || [];
   const column = (names: string[]) => header.findIndex((h) => names.includes(h));
   const idCol = column(['id', 'identifiant', 'guest_id']);
   const nameCol = column(['nom', 'name', 'invite', 'nom complet']);
   const tableCol = column(['table', 'table_number', 'numero de table']);
   if ((idCol < 0 && nameCol < 0) || tableCol < 0 || new Set(header).size !== header.length) {
-    return {
-      changes,
-      issues: ['Colonnes requises : id ou nom, et table. Les en-têtes doivent être uniques.'],
-    };
+    issues.push('Colonnes requises : nom ou id, et table. Les en-têtes doivent être uniques.');
+    return result(true);
   }
-  if (rows.length > 10000) return { changes, issues: ['Le fichier est limité à 10 000 lignes.'] };
+  if (rows.length > 10000) {
+    issues.push('Le fichier est limité à 10 000 lignes.');
+    return result(true);
+  }
   const byId = new Map(guests.map((g) => [g.id, g]));
   const byName = new Map<string, Guest[]>();
   for (const guest of guests) {
@@ -44,7 +48,9 @@ export function previewTableCsv(text: string, guests: Guest[], tables: { name: s
       continue;
     }
     if (seen.has(guest.id)) {
-      issues.push(`Ligne ${row.line} : invité présent plusieurs fois.`);
+      const previous = changes.findIndex((c) => c.id === guest.id);
+      if (previous >= 0) changes.splice(previous, 1);
+      issues.push(`Ligne ${row.line} : invité présent plusieurs fois, toutes ses lignes sont écartées.`);
       continue;
     }
     seen.add(guest.id);
@@ -55,20 +61,23 @@ export function previewTableCsv(text: string, guests: Guest[], tables: { name: s
       issues.push(`Ligne ${row.line} : nom de table ambigu.`);
       continue;
     }
-    const table = matchingTables[0];
-    if (!table) {
-      issues.push(`Ligne ${row.line} : créez d’abord la table « ${next} ».`);
-      continue;
-    }
+    const table = matchingTables[0] ||
+      newTables.find((t) => normalizeGuestName(t.name) === normalizeGuestName(next)) || {
+        name: next,
+        seats: 0,
+      };
+    if (!matchingTables.length && !newTables.includes(table)) newTables.push(table);
     if ((guest.table_number || '') !== table.name)
       changes.push({ id: guest.id, name: guest.name, before: guest.table_number || '', after: table.name });
   }
+  for (let i = newTables.length - 1; i >= 0; i--)
+    if (!changes.some((c) => c.after === newTables[i].name)) newTables.splice(i, 1);
   const assignments = new Map(changes.map((c) => [c.id, c.after]));
   const projected = guests.map((g) => ({
     ...g,
     table_number: assignments.get(g.id) ?? g.table_number,
   }));
-  for (const table of tables) {
+  for (const table of [...tables, ...newTables]) {
     if (!changes.some((c) => c.after === table.name)) continue;
     const seats = projected
       .filter(
@@ -77,10 +86,11 @@ export function previewTableCsv(text: string, guests: Guest[], tables: { name: s
           normalizeGuestName(normalizeTableName(table.name)),
       )
       .reduce((n, g) => n + seatsAtTable(g), 0);
-    if (table.seats > 0 && seats > table.seats)
-      issues.push(`Table « ${table.name} » : ${seats} places nécessaires pour ${table.seats} disponibles.`);
+    if (newTables.includes(table)) table.seats = Math.max(1, seats);
+    else if (table.seats > 0 && seats > table.seats)
+      warnings.push(`Table « ${table.name} » : ${seats} places nécessaires pour ${table.seats} disponibles.`);
   }
-  return { changes, issues };
+  return result();
 }
 export function tableCsvTemplate(guests: Guest[]) {
   const cell = (v: string) => `"${(/^[=+@-]/.test(v.trimStart()) ? '\t' + v : v).replaceAll('"', '""')}"`;

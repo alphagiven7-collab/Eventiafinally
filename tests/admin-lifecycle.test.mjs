@@ -1,0 +1,183 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync, existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+const require = createRequire(import.meta.url),
+  ts = require('typescript'),
+  Module = require('module'),
+  root = resolve(import.meta.dirname, '..');
+function load(path, mocks = {}) {
+  const f = resolve(root, path),
+    m = new Module(f);
+  m.filename = f;
+  m.paths = Module._nodeModulePaths(dirname(f));
+  m.require = (n) => {
+    if (n in mocks) return mocks[n];
+    const p = n.startsWith('@/')
+      ? resolve(root, 'src', n.slice(2))
+      : n.startsWith('.')
+        ? resolve(dirname(f), n)
+        : null;
+    return p && existsSync(p + '.ts') ? load(p + '.ts', mocks) : require(n);
+  };
+  m._compile(
+    ts.transpileModule(readFileSync(f, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+    f,
+  );
+  return m.exports;
+}
+const guest = {
+  id: '10000000-0000-4000-8000-000000000001',
+  name: 'Aline',
+  adults: 1,
+  table_number: 'Parents',
+};
+const { previewTableCsv, tableCsvTemplate } = load('src/lib/guests/table-csv.ts');
+const tables = [
+  { name: 'Parents', seats: 4 },
+  { name: 'Amis', seats: 4 },
+];
+test('table CSV only proposes existing guests and preserves empty tables', () => {
+  assert.equal(previewTableCsv('nom,table\nAline,Amis', [guest], tables).changes[0].after, 'Amis');
+  assert.equal(previewTableCsv('nom,table\nAline,', [guest], tables).changes.length, 0);
+  assert.equal(previewTableCsv('nom,table\nInconnu,Amis', [guest], tables).issues.length, 1);
+  assert.equal(previewTableCsv(tableCsvTemplate([guest]), [guest], tables).changes.length, 0);
+});
+test('table CSV blocks homonyms, duplicate targets, mismatched ids and excess capacity', () => {
+  const other = { ...guest, id: '20000000-0000-4000-8000-000000000001' };
+  assert.equal(previewTableCsv('nom,table\nAline,Amis', [guest, other], tables).issues.length, 1);
+  assert.equal(previewTableCsv('nom,table\nAline,Amis\nAline,Parents', [guest], tables).issues.length, 1);
+  assert.equal(previewTableCsv(`id,nom,table\n${guest.id},Patrick,Amis`, [guest], tables).issues.length, 1);
+  assert.equal(previewTableCsv('nom,table\nAline,Amis', [{ ...guest, adults: 5 }], tables).issues.length, 1);
+});
+test('deletion API checks admin, same-origin, selected ids and explicit acknowledgement', async () => {
+  let calls = 0;
+  const api = load('src/app/api/admin/records/route.ts', {
+    'next/server': { NextResponse: Response },
+    '@/lib/acquisition/server': {
+      acquisitionMutationOriginResponse: (r) =>
+        r.headers.get('origin') === 'https://bad.test'
+          ? Response.json({ error: 'no' }, { status: 403 })
+          : null,
+      requireAcquisitionAdmin: async () => ({
+        supabase: {
+          rpc: async () => {
+            calls++;
+            return { data: { ok: true }, error: null };
+          },
+        },
+      }),
+    },
+  });
+  const req = (body, origin = 'https://test.test') =>
+    new Request('https://test.test/api/admin/records', {
+      method: 'POST',
+      headers: { origin },
+      body: JSON.stringify(body),
+    });
+  const b = { kind: 'preparations', ids: [guest.id], clients: true, confirmed: true };
+  assert.equal((await api.POST(req(b))).status, 400);
+  assert.equal((await api.POST(req({ ...b, acknowledgement: 'SUPPRIMER' }, 'https://bad.test'))).status, 403);
+  assert.equal(calls, 0);
+  assert.equal((await api.POST(req({ ...b, acknowledgement: 'SUPPRIMER' }))).status, 200);
+  assert.equal(calls, 1);
+});
+const { ownedStorageObject } = load('src/lib/events/retention.ts', {
+  'server-only': {},
+  '@/lib/meta/server': {},
+});
+test('media deletion accepts only owned safe Storage paths', () => {
+  assert.equal(
+    ownedStorageObject('https://evil.test/storage/v1/object/public/a/b', 'https://project.test'),
+    null,
+  );
+  assert.equal(
+    ownedStorageObject('https://project.test/storage/v1/object/public/a/%2e%2e%2fb', 'https://project.test'),
+    null,
+  );
+  assert.deepEqual(
+    ownedStorageObject(
+      'https://project.test/storage/v1/object/public/photos/image.jpg',
+      'https://project.test',
+    ),
+    { bucket: 'photos', path: 'image.jpg', reference: '/photos/image.jpg' },
+  );
+});
+
+test('media worker retains shared files and never deletes foreign storage objects', async () => {
+  const old = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://project.test';
+  const removed = [],
+    states = [];
+  const client = {
+    rpc: async (name) =>
+      name === 'run_event_retention' ? { data: { purged: 1 }, error: null } : { data: true, error: null },
+    from() {
+      const q = {
+        select() {
+          return q;
+        },
+        eq() {
+          return q;
+        },
+        order() {
+          return q;
+        },
+        limit: async () => ({
+          data: [
+            { url: 'https://project.test/storage/v1/object/public/photos/shared.jpg' },
+            { url: 'https://foreign.test/storage/v1/object/public/photos/other.jpg' },
+          ],
+          error: null,
+        }),
+        update(v) {
+          states.push(v);
+          return q;
+        },
+        then(resolve) {
+          return Promise.resolve({ error: null }).then(resolve);
+        },
+      };
+      return q;
+    },
+    storage: {
+      from: () => ({
+        remove: async (paths) => {
+          removed.push(paths);
+          return { error: null };
+        },
+      }),
+    },
+  };
+  try {
+    const { runMediaRetention } = load('src/lib/events/retention.ts', {
+      'server-only': {},
+      '@/lib/meta/server': { getMetaServiceClient: () => client },
+    });
+    const result = await runMediaRetention();
+    assert.equal(result.shared, 1);
+    assert.equal(result.external, 1);
+    assert.equal(removed.length, 0);
+    assert.ok(states.some((v) => v.state === 'external'));
+  } finally {
+    if (old === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = old;
+  }
+});
+test('media worker fails closed before a migration is installed', async () => {
+  const { runMediaRetention } = load('src/lib/events/retention.ts', {
+    'server-only': {},
+    '@/lib/meta/server': {
+      getMetaServiceClient: () => ({
+        rpc: async () => ({ error: { code: 'PGRST202' } }),
+        from: () => {
+          throw Error('must not query media');
+        },
+      }),
+    },
+  });
+  assert.deepEqual(await runMediaRetention(), { enabled: false, reason: 'migration_031_required' });
+});

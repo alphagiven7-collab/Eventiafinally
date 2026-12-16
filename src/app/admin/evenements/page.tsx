@@ -35,10 +35,11 @@ type EventRow = {
   is_blocked?: boolean | null;
   guest_limit?: number | null;
   show_in_gallery?: boolean | null;
+  archived?: boolean;
 };
 
 type Account = { id: string; email?: string | null; full_name?: string | null };
-type Filter = 'tous' | 'publie' | 'brouillon' | 'bloque';
+type Filter = 'tous' | 'publie' | 'brouillon' | 'bloque' | 'archive';
 
 function slugFromTitle(title: string): string {
   const base = title
@@ -51,12 +52,14 @@ function slugFromTitle(title: string): string {
 }
 
 function statusTag(event: EventRow) {
+  if (event.archived) return <Tag style={{ margin: 0 }}>Archivé</Tag>;
   if (event.is_blocked) return <Tag color="red" style={{ margin: 0 }}>Bloqué</Tag>;
   if (event.is_published) return <Tag color="green" style={{ margin: 0 }}>Publiée</Tag>;
   return <Tag color="gold" style={{ margin: 0 }}>Brouillon</Tag>;
 }
 
 function statusOf(event: EventRow): Filter {
+  if (event.archived) return 'archive';
   if (event.is_blocked) return 'bloque';
   return event.is_published ? 'publie' : 'brouillon';
 }
@@ -72,7 +75,7 @@ function EventsView() {
   const [search, setSearch] = useState('');
   const initialFilter = params.get('filtre');
   const [filter, setFilter] = useState<Filter>(
-    initialFilter === 'publie' || initialFilter === 'brouillon' || initialFilter === 'bloque' ? initialFilter : 'tous',
+    initialFilter === 'publie' || initialFilter === 'brouillon' || initialFilter === 'bloque' || initialFilter === 'archive' ? initialFilter : 'tous',
   );
   const [creating, setCreating] = useState(params.get('nouveau') === '1');
   const [title, setTitle] = useState('');
@@ -89,13 +92,15 @@ function EventsView() {
       .from('events')
       .select('id, user_id, slug, title, event_date, location, is_published, is_blocked, guest_limit, created_at')
       .order('created_at', { ascending: false });
-    const [accountResult, guestTotals] = await Promise.all([
+    const [accountResult, guestTotals, archived] = await Promise.all([
       supabase.from('users').select('id, email, full_name').order('created_at', { ascending: false }),
       loadGuestTotalsByEvent(),
+      supabase.from('celebrated_events').select('event_id'),
     ]);
     const rows = (eventResult.data || []) as EventRow[];
     const flags = await fetchGalleryFlagsForEvents(supabase, rows.map((row) => row.id));
-    setEvents(rows.map((row) => ({ ...row, show_in_gallery: flags[row.id] === true })));
+    const archivedIds = new Set((archived.data || []).map((row) => row.event_id));
+    setEvents(rows.map((row) => ({ ...row, archived: archivedIds.has(row.id), show_in_gallery: flags[row.id] === true })));
     setAccounts((accountResult.data || []) as Account[]);
     setTotals(guestTotals);
     setLoading(false);
@@ -116,6 +121,7 @@ function EventsView() {
     publie: events.filter((e) => statusOf(e) === 'publie').length,
     brouillon: events.filter((e) => statusOf(e) === 'brouillon').length,
     bloque: events.filter((e) => statusOf(e) === 'bloque').length,
+    archive: events.filter((e) => statusOf(e) === 'archive').length,
   }), [events]);
 
   const filtered = useMemo(() => {
@@ -313,6 +319,7 @@ function EventsView() {
             { value: 'publie', label: `Publiés · ${counts.publie}` },
             { value: 'brouillon', label: `Brouillons · ${counts.brouillon}` },
             { value: 'bloque', label: `Bloqués · ${counts.bloque}` },
+            { value: 'archive', label: `Archivés · ${counts.archive}` },
           ]}
         />
         <Input

@@ -220,3 +220,22 @@ test(
     }
   },
 );
+
+test('mobile requests use selectable cards and require a checked deletion preview', options, async () => {
+  const f = await fixture('./src/app/admin/demandes/page.tsx', 320);
+  try {
+    await f.page.waitForSelector('article');
+    assert.equal(await f.page.$('table'), null);
+    await f.page.click('article input[type=checkbox]');
+    await f.page.waitForFunction(
+      () =>
+        [...document.querySelectorAll('button')].filter((b) => b.textContent.includes('Supprimer')).length >=
+        2,
+    );
+    await f.click('Annuler la sélection');
+    assert.equal(await f.page.$eval('article input[type=checkbox]', (e) => e.checked), false);
+    assert.equal(f.writes(), 0);
+  } finally {
+    await f.browser.close();
+  }
+});

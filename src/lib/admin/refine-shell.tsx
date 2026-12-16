@@ -6,7 +6,13 @@ import { dataProvider } from '@refinedev/supabase';
 import { ThemedLayout, ThemedTitle, useNotificationProvider } from '@refinedev/antd';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import frFR from 'antd/locale/fr_FR';
-import { BarChartOutlined, CalendarOutlined, DashboardOutlined, MessageOutlined, TeamOutlined } from '@ant-design/icons';
+import {
+  BarChartOutlined,
+  CalendarOutlined,
+  DashboardOutlined,
+  MessageOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
 import type { AuthProvider } from '@refinedev/core';
 import { createClient } from '@/lib/supabase/client';
 import { isSupabaseReady } from '@/config/supabase';
@@ -86,7 +92,12 @@ function AdminRefine({ children }: { children: React.ReactNode }) {
           list: '/admin/visites',
           meta: { label: 'Clics invitations', icon: <BarChartOutlined /> },
         },
-        { name: 'preparations', list: '/admin/preparations', show: '/admin/preparations/:owner', meta: { label: 'Préparations gratuites', icon: <TeamOutlined /> } },
+        {
+          name: 'preparations',
+          list: '/admin/preparations',
+          show: '/admin/preparations/:owner',
+          meta: { label: 'Préparations gratuites', icon: <TeamOutlined /> },
+        },
         {
           name: 'demandes',
           list: '/admin/demandes',
@@ -99,14 +110,17 @@ function AdminRefine({ children }: { children: React.ReactNode }) {
     >
       <style>{`
         @media (max-width: 991px) {
-          .ant-layout-content > div {
-            padding-left: 56px !important;
-          }
+          .ant-layout-content { min-width: 0; padding: 56px 12px 20px !important; }
+          .ant-layout-content > div { min-width: 0; max-width: 100%; }
+          .ant-card-body { overflow-wrap: anywhere; }
+          .ant-tabs-nav-list { max-width: 100%; }
+          .ant-tag { white-space: normal; }
+          .ant-btn { min-height: 40px; }
+          .ant-pagination { flex-wrap: wrap; }
+          .ant-modal { max-width: calc(100vw - 24px); }
         }
       `}</style>
-      <ThemedLayout Title={(props) => <ThemedTitle {...props} text="Eventia" />}>
-        {children}
-      </ThemedLayout>
+      <ThemedLayout Title={(props) => <ThemedTitle {...props} text="Eventia" />}>{children}</ThemedLayout>
     </Refine>
   );
 }

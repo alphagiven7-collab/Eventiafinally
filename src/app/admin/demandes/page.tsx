@@ -1,10 +1,24 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type SetStateAction } from 'react';
 import Link from 'next/link';
 import { guidanceLabels, type GuidanceCategory, type PlanningRow } from '@/lib/guest-planning/guidance';
 import { ceremonyKinds, ceremonyLabels, type CeremonyKind } from '@/lib/guest-planning/model';
-import { Button, Card, Input, Select, Skeleton, Space, Table, Tag, Typography } from 'antd';
+import DeleteRecords from '@/components/admin/DeleteRecords';
+import {
+  Button,
+  Card,
+  Checkbox,
+  Grid,
+  Input,
+  Pagination,
+  Select,
+  Skeleton,
+  Space,
+  Table,
+  Tag,
+  Typography,
+} from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import {
   acquisitionReference,
@@ -45,6 +59,7 @@ function leadOf(value: AcquisitionRequest['lead']): Lead | null {
 }
 
 export default function AcquisitionRequestsPage() {
+  const screens = Grid.useBreakpoint();
   const [requests, setRequests] = useState<AcquisitionRequest[]>([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<string>();
@@ -60,6 +75,14 @@ export default function AcquisitionRequestsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const scope = JSON.stringify([page, search, status, guidance, ceremony, overdue, unknownDates, soon, sort]);
+  const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({ scope: '', ids: [] });
+  const selected = selection.scope === scope ? selection.ids : [];
+  const setSelected = (value: SetStateAction<string[]>) =>
+    setSelection((previous) => ({
+      scope,
+      ids: typeof value === 'function' ? value(previous.scope === scope ? previous.ids : []) : value,
+    }));
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams();
@@ -104,6 +127,7 @@ export default function AcquisitionRequestsPage() {
   }, [status, guidance, ceremony, overdue, unknownDates, soon, sort, page, reloadVersion]);
 
   const refresh = () => {
+    setSelected([]);
     setError('');
     setLoading(true);
     setReloadVersion((value) => value + 1);
@@ -277,93 +301,157 @@ export default function AcquisitionRequestsPage() {
           {error} <Button onClick={refresh}>Réessayer</Button>
         </div>
       )}
+      {selected.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <DeleteRecords kind="requests" ids={selected} disabled={loading} onDeleted={refresh} />
+          <Button onClick={() => setSelected([])}>Annuler la sélection</Button>
+        </div>
+      )}
       {loading ? (
         <Skeleton active paragraph={{ rows: 8 }} />
       ) : (
         <Card styles={{ body: { padding: 0 } }} style={{ borderRadius: 16, overflow: 'hidden' }}>
-          <Table<AcquisitionRequest>
-            rowKey="id"
-            dataSource={filtered}
-            pagination={{
-              current: page,
-              pageSize: 20,
-              total,
-              hideOnSinglePage: true,
-              showSizeChanger: false,
-              onChange: (nextPage) => {
-                setLoading(true);
-                setPage(nextPage);
-              },
-            }}
-            scroll={{ x: 1000 }}
-            locale={{ emptyText: 'Aucune demande reçue.' }}
-            columns={[
-              {
-                title: 'Prospect',
-                key: 'lead',
-                render: (_, request) => {
-                  const lead = leadOf(request.lead);
-                  return (
-                    <Link href={`/admin/demandes/show/${request.id}`} style={{ color: 'inherit' }}>
-                      <strong>{lead?.full_name || 'Nom indisponible'}</strong>
-                      <br />
-                      <Typography.Text type="secondary">{lead?.phone || '—'}</Typography.Text>
+          {!screens.md ? (
+            <div className="space-y-3 p-3">
+              <Checkbox
+                disabled={!filtered.length}
+                checked={filtered.length > 0 && selected.length === filtered.length}
+                onChange={(e) => setSelected(e.target.checked ? filtered.map((r) => r.id) : [])}
+              >
+                Sélectionner cette page
+              </Checkbox>
+              {!filtered.length && <p>Aucune demande reçue.</p>}
+              {filtered.map((r) => (
+                <article key={r.id} className="space-y-3 rounded-xl border border-gray-200 p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <Checkbox
+                      aria-label={`Sélectionner ${leadOf(r.lead)?.full_name || 'la demande'}`}
+                      checked={selected.includes(r.id)}
+                      onChange={(e) =>
+                        setSelected((v) => (e.target.checked ? [...v, r.id] : v.filter((id) => id !== r.id)))
+                      }
+                    >
+                      <strong>{leadOf(r.lead)?.full_name || 'Nom indisponible'}</strong>
+                    </Checkbox>
+                    <Tag>{commercialLabels[r.commercial_status] || r.commercial_status}</Tag>
+                  </div>
+                  <p className="text-sm">{leadOf(r.lead)?.phone}</p>
+                  <p>
+                    <strong>{acquisitionAmountLabel(r)}</strong> · {acquisitionQuantityLabel(r)}
+                  </p>
+                  <p className="text-sm">
+                    {customerNextAction(r.commercial_status, r.payment_status, r.follow_up_at)}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Link href={`/admin/demandes/show/${r.id}`}>
+                      <Button>Ouvrir</Button>
                     </Link>
-                  );
+                    <DeleteRecords kind="requests" ids={[r.id]} onDeleted={refresh} />
+                  </div>
+                </article>
+              ))}
+              <Pagination
+                simple
+                current={page}
+                pageSize={20}
+                total={total}
+                hideOnSinglePage
+                showSizeChanger={false}
+                onChange={(p) => {
+                  setLoading(true);
+                  setPage(p);
+                }}
+              />
+            </div>
+          ) : (
+            <Table<AcquisitionRequest>
+              rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)) }}
+              rowKey="id"
+              dataSource={filtered}
+              pagination={{
+                current: page,
+                pageSize: 20,
+                total,
+                hideOnSinglePage: true,
+                showSizeChanger: false,
+                onChange: (nextPage) => {
+                  setLoading(true);
+                  setPage(nextPage);
                 },
-              },
-              {
-                title: 'Quantité',
-                key: 'quantity',
-                render: (_, request) => <span className="text-sm">{acquisitionQuantityLabel(request)}</span>,
-              },
-              {
-                title: 'Estimation · non encaissée',
-                key: 'estimate',
-                render: (_, request) => acquisitionAmountLabel(request),
-              },
-              {
-                title: 'Suivi commercial',
-                dataIndex: 'commercial_status',
-                key: 'status',
-                render: (value: string) => (
-                  <Tag color={value === 'new' ? 'blue' : value === 'lost' ? 'default' : 'purple'}>
-                    {commercialLabels[value] || value}
-                  </Tag>
-                ),
-              },
-              {
-                title: 'Envoi souhaité',
-                key: 'sending',
-                render: (_, request) =>
-                  formatAcquisitionBriefValue(request.brief.invitationSendTiming, 'invitationSendTiming'),
-              },
-              {
-                title: 'Prochaine action',
-                key: 'next',
-                render: (_, request) => (
-                  <span className="text-sm">
-                    {customerNextAction(
-                      request.commercial_status,
-                      request.payment_status,
-                      request.follow_up_at,
-                    )}
-                  </span>
-                ),
-              },
-              {
-                title: '',
-                key: 'action',
-                render: (_, request) => (
-                  <Space wrap>
-                    <Link href={`/admin/demandes/show/${request.id}`}>
-                      <Button type="link">Ouvrir</Button>
-                    </Link>
-                  </Space>
-                ),
-              },
-            ]}
-          />
+              }}
+              scroll={{ x: 1000 }}
+              locale={{ emptyText: 'Aucune demande reçue.' }}
+              columns={[
+                {
+                  title: 'Prospect',
+                  key: 'lead',
+                  render: (_, request) => {
+                    const lead = leadOf(request.lead);
+                    return (
+                      <Link href={`/admin/demandes/show/${request.id}`} style={{ color: 'inherit' }}>
+                        <strong>{lead?.full_name || 'Nom indisponible'}</strong>
+                        <br />
+                        <Typography.Text type="secondary">{lead?.phone || '—'}</Typography.Text>
+                      </Link>
+                    );
+                  },
+                },
+                {
+                  title: 'Quantité',
+                  key: 'quantity',
+                  render: (_, request) => (
+                    <span className="text-sm">{acquisitionQuantityLabel(request)}</span>
+                  ),
+                },
+                {
+                  title: 'Estimation · non encaissée',
+                  key: 'estimate',
+                  render: (_, request) => acquisitionAmountLabel(request),
+                },
+                {
+                  title: 'Suivi commercial',
+                  dataIndex: 'commercial_status',
+                  key: 'status',
+                  render: (value: string) => (
+                    <Tag color={value === 'new' ? 'blue' : value === 'lost' ? 'default' : 'purple'}>
+                      {commercialLabels[value] || value}
+                    </Tag>
+                  ),
+                },
+                {
+                  title: 'Envoi souhaité',
+                  key: 'sending',
+                  render: (_, request) =>
+                    formatAcquisitionBriefValue(request.brief.invitationSendTiming, 'invitationSendTiming'),
+                },
+                {
+                  title: 'Prochaine action',
+                  key: 'next',
+                  render: (_, request) => (
+                    <span className="text-sm">
+                      {customerNextAction(
+                        request.commercial_status,
+                        request.payment_status,
+                        request.follow_up_at,
+                      )}
+                    </span>
+                  ),
+                },
+                {
+                  title: '',
+                  key: 'action',
+                  render: (_, request) => (
+                    <Space wrap>
+                      <Link href={`/admin/demandes/show/${request.id}`}>
+                        <Button type="link">Ouvrir</Button>
+                      </Link>
+                      <DeleteRecords kind="requests" ids={[request.id]} onDeleted={refresh} />
+                    </Space>
+                  ),
+                },
+              ]}
+            />
+          )}
         </Card>
       )}
     </div>

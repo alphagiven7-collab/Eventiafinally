@@ -21,6 +21,7 @@ import {
   updateGuestsTable,
   type GuestDraft,
 } from '@/lib/guests/store';
+import TableCsvUpdater from '@/components/admin/TableCsvUpdater';
 import { parseGuestCsv } from '@/lib/guests/csv';
 import { isSupabaseReady } from '@/config/supabase';
 import { createClient } from '@/lib/supabase/client';
@@ -1539,6 +1540,17 @@ function GuestManagementContent() {
             {openTool === 'import' && (
               <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 p-4">
                 <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100 mb-2">Importer des invités</h2>
+                <TableCsvUpdater
+                  key={selectedEventId}
+                  eventId={selectedEventId}
+                  guests={guests}
+                  tables={tables}
+                  onUpdated={async () => {
+                    const result = await listAllEventGuests(createClient(), selectedEventId);
+                    if (result.error) throw Error(result.error);
+                    setGuests(result.guests);
+                  }}
+                />
                 <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">Colonnes reconnues : <code className="bg-gray-100 dark:bg-gray-700 px-1 rounded">nom, telephone, groupe, cote_famille, email, table</code>. Pour <code>cote_famille</code>, indiquez « marié » ou « mariée ». Les séparateurs , et ; sont acceptés.</p>
                 <label className="mb-3 block text-xs text-gray-700 dark:text-gray-200">
                   Côté par défaut si le CSV n&apos;a pas de colonne « cote_famille »

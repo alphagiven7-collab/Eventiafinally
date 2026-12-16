@@ -351,6 +351,8 @@ function GuestManagementContent() {
           const { data } = await createClient().from('events').select('*').eq('id', requested).maybeSingle();
           if (data) available = [fromDatabase(data), ...evts];
         }
+        const superAdmin=await isCurrentSuperAdmin(user.id);
+        available=available.filter(e=>superAdmin || (!e.isBlocked&&Number(e.guestLimit)>3));
         setEvents(available);
         const chosen = available.find((event) => event.id === requested);
         if (chosen) setSelectedEventId(chosen.id);

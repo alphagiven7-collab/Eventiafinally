@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import OrganizerNavigation from '@/components/account/OrganizerNavigation';
 import GuestPlanner from '@/components/guest-planning/GuestPlanner';
 
 export const metadata: Metadata = {
@@ -17,12 +18,13 @@ export default function GuestPlanningPage() {
           <span className="text-xs text-violet-200">Organisation gratuite</span>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl space-y-4 px-5 py-5">
+      <main className="mx-auto max-w-2xl space-y-4 px-5 py-5 pb-28">
         <div>
           <h1 className="mt-2 text-2xl font-extrabold">Ma liste d’invités</h1>
         </div>
         <GuestPlanner />
       </main>
+      <OrganizerNavigation />
     </div>
   );
 }

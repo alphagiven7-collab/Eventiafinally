@@ -108,7 +108,7 @@ export default function DashboardPage() {
       } catch {
         /* liste trop volumineuse pour ce navigateur */
       }
-      const ids = rows.map((row) => row.id);
+      const ids = rows.filter(row=>!row.isBlocked&&Number(row.guestLimit)>3).map((row) => row.id);
       if (ids.length > 0) {
         const client = createClient();
         const [{ data: guestRows, error: guestError }, { data: settingsRows, error: settingsError }] = await Promise.all([
@@ -487,7 +487,7 @@ export default function DashboardPage() {
                       </span>
                     )}
                   </div>
-                  <div className="mt-3 grid grid-cols-2 divide-x divide-gray-200 rounded-xl bg-gray-50 py-2 dark:divide-gray-600 dark:bg-gray-900/40">
+                  {!event.isBlocked && Number(event.guestLimit)>3 && <><div className="mt-3 grid grid-cols-2 divide-x divide-gray-200 rounded-xl bg-gray-50 py-2 dark:divide-gray-600 dark:bg-gray-900/40">
                     <div className="flex items-baseline justify-center gap-1.5">
                       <span className="text-lg font-extrabold text-emerald-600 dark:text-emerald-300">{counts?.confirmed ?? 0}</span>
                       <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">Confirmés</span>
@@ -525,7 +525,8 @@ export default function DashboardPage() {
                       </div>
                     )}
                   </div>
-                  {event.is_published ? (
+                  </>}
+                  {!event.isBlocked && Number(event.guestLimit)>3 && (event.is_published ? (
                     <button
                       type="button"
                       onClick={() => setShareTarget(event)}
@@ -542,7 +543,7 @@ export default function DashboardPage() {
                       <MessageCircle className="w-4 h-4 shrink-0" />
                       Ajouter des invités
                     </a>
-                  )}
+                  ))}
                   {!event.is_published && (
                     <button
                       type="button"

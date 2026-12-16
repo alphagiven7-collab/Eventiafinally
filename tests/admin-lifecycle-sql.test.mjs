@@ -176,6 +176,8 @@ test(
       const sql = read('migrations/031_admin_lifecycle.sql');
       await db.exec(sql);
       await db.exec(sql);
+      await db.exec(read('migrations/032_owner_guest_sync.sql'));
+      await db.exec(read('migrations/032_owner_guest_sync.sql'));
       await db.exec(
         "INSERT INTO auth.users(id) VALUES('10000000-0000-4000-8000-000000000001');INSERT INTO public.events(id,user_id,slug,title,event_date,is_published)VALUES('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','cleanup-test','Test',now()-interval '20 days',true);INSERT INTO event_settings(event_id,payload)VALUES('20000000-0000-4000-8000-000000000001','{\"heroImage\":\"data:image/jpeg;base64,example\"}');",
       );

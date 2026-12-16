@@ -1,8 +1,9 @@
 'use client';
 
-import { ReactNode, useEffect, useState } from 'react';
+import OrganizerNavigation from '@/components/account/OrganizerNavigation';
+import { useSendingAccess } from '@/hooks/useSendingAccess';
+import { ReactNode, useState } from 'react';
 import Link from 'next/link';
-import { createClient } from '@/lib/supabase/client';
 import { useAuth, useAuthActions } from '@/providers/auth-provider';
 import { usePathname } from 'next/navigation';
 import { LogOut, User, Settings, Sun, Moon, CalendarDays, Users, CircleUser, Shield } from 'lucide-react';
@@ -15,31 +16,11 @@ interface AdminLayoutProps {
 
 export default function AdminLayout({ children }: AdminLayoutProps) {
   const { user } = useAuth();
+  const { allowed: canSend, admin: isAdmin } = useSendingAccess();
   const { logout } = useAuthActions();
-  const [isAdmin, setIsAdmin] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const { theme, setTheme } = useTheme();
   const mounted = useHydrated();
-
-  useEffect(() => {
-    if (!user?.id) return;
-    const checkAdmin = async () => {
-      try {
-        const supabase = createClient();
-        const { data: profile } = await supabase
-          .from('users')
-          .select('role')
-          .eq('id', user.id)
-          .maybeSingle();
-        if (profile?.role === 'super_admin') {
-          setIsAdmin(true);
-        }
-      } catch {
-        // Ignore — mode localStorage
-      }
-    };
-    checkAdmin();
-  }, [user?.id]);
 
   const handleLogout = async () => {
     await logout();
@@ -48,7 +29,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
   const pathname = usePathname();
   const nav = [
     { href: '/dashboard', label: 'Mariages', icon: CalendarDays },
-    { href: '/dashboard/invites', label: 'Invités', icon: Users },
+    ...(canSend ? [{ href: '/dashboard/invites', label: 'Envoi', icon: Users }] : []),
     { href: '/ma-liste', label: 'Liste gratuite', icon: Users },
     { href: '/profile', label: 'Profil', icon: CircleUser },
   ];
@@ -69,7 +50,10 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
               Eventia
             </Link>
             {isAdmin && (
-              <Link href="/admin" className="bg-violet-100 text-violet-700 hover:bg-violet-200 dark:bg-violet-900/30 dark:text-violet-300 px-3 py-1 rounded-lg text-xs font-bold transition">
+              <Link
+                href="/admin"
+                className="bg-violet-100 text-violet-700 hover:bg-violet-200 dark:bg-violet-900/30 dark:text-violet-300 px-3 py-1 rounded-lg text-xs font-bold transition"
+              >
                 Admin
               </Link>
             )}
@@ -129,16 +113,21 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                         <Settings className="w-4 h-4" />
                         Mon profil
                       </Link>
-                      <Link
-                        href="/admin"
-                        className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition"
-                        onClick={() => setMenuOpen(false)}
-                      >
-                        <Shield className="w-4 h-4" />
-                        Administration
-                      </Link>
+                      {isAdmin && (
+                        <Link
+                          href="/admin"
+                          className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition"
+                          onClick={() => setMenuOpen(false)}
+                        >
+                          <Shield className="w-4 h-4" />
+                          Administration
+                        </Link>
+                      )}
                       <button
-                        onClick={() => { setMenuOpen(false); handleLogout(); }}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          handleLogout();
+                        }}
                         className="flex items-center gap-3 px-4 py-2.5 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 transition w-full text-left"
                       >
                         <LogOut className="w-4 h-4" />
@@ -172,27 +161,10 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
             ))}
           </nav>
         </aside>
-        <main className="min-w-0 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 pb-24 lg:pb-8">
-          {children}
-        </main>
+        <main className="min-w-0 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 pb-24 lg:pb-8">{children}</main>
       </div>
 
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-t border-gray-200 dark:border-gray-700">
-        <div className="grid grid-cols-4">
-          {nav.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex flex-col items-center justify-center gap-1 min-h-14 py-2 text-[11px] font-semibold ${
-                isActive(item.href) ? 'text-violet-700' : 'text-gray-500'
-              }`}
-            >
-              <item.icon className="w-5 h-5" />
-              {item.label}
-            </Link>
-          ))}
-        </div>
-      </nav>
+      <OrganizerNavigation />
     </div>
   );
 }

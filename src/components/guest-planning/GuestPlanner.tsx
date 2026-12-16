@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import SyncGuestPlan from './SyncGuestPlan';
 import Link from 'next/link';
 import { GuestAvatar, GroupBadge, CeremonyBadge, EmptyGuestList } from './GuestVisuals';
 import { useAuth } from '@/providers/auth-provider';
@@ -507,6 +508,15 @@ export default function GuestPlanner() {
           >
             Commander mes invitations<span aria-hidden="true">→</span>
           </Link>
+          {userId && !temporary && (
+            <SyncGuestPlan
+              key={userId}
+              userId={userId}
+              version={version}
+              dirty={dirty}
+              schedule={plan.schedule}
+            />
+          )}
           <nav aria-label="Vue de la liste" className="flex gap-2">
             {(['guests', 'tables'] as const).map((tab) => (
               <button

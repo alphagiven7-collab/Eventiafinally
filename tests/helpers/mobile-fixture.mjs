@@ -36,7 +36,14 @@ export const guest = {
 export async function mobileFixture(
   component,
   width = 390,
-  { url = '/component', extraMocks = {}, events = [event], legacyDialog = false } = {},
+  {
+    url = '/component',
+    extraMocks = {},
+    events = [event],
+    legacyDialog = false,
+    props = {},
+    apiHandler,
+  } = {},
 ) {
   const { build } = require(process.env.ESBUILD_MODULE);
   const mocks = {
@@ -57,7 +64,7 @@ export async function mobileFixture(
   const bundle = await build({
     absWorkingDir: root,
     stdin: {
-      contents: `import React from'react';import{createRoot}from'react-dom/client';import{App}from'antd';import Component from'${component}';window.writes=[];window.toasts=[];window.fixtureGuests=${JSON.stringify([guest])};createRoot(document.getElementById('root')).render(<App><Component/></App>);`,
+      contents: `import React from'react';import{createRoot}from'react-dom/client';import{App}from'antd';import Component from'${component}';window.writes=[];window.toasts=[];window.fixtureGuests=${JSON.stringify([guest])};createRoot(document.getElementById('root')).render(<App><Component {...${JSON.stringify(props)}}/></App>);`,
       resolveDir: root,
       loader: 'tsx',
     },
@@ -85,7 +92,7 @@ export async function mobileFixture(
             contents:
               a.path === 'next/link'
                 ? `export default function Link({href,children,...props}){return <a href={href} {...props}>{children}</a>}`
-                : `export const useRouter=()=>({push:()=>{}});export const usePathname=()=>'/admin/comptes';export const useSearchParams=()=>new URLSearchParams();`,
+                : `export const useRouter=()=>({push:()=>{}});export const usePathname=()=>window.location.pathname;export const useSearchParams=()=>new URLSearchParams();`,
             loader: 'tsx',
             resolveDir: root,
           }));
@@ -113,6 +120,7 @@ export async function mobileFixture(
       css += readFileSync(resolve(chunks, name), 'utf8');
   await page.setRequestInterception(true);
   page.on('request', (r) => {
+    if (apiHandler && new URL(r.url()).pathname.startsWith('/api/')) return apiHandler(r);
     if (r.url().startsWith('http://127.0.0.1'))
       return r.respond({
         status: 200,

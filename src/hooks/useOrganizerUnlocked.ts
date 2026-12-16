@@ -18,7 +18,7 @@ export function useOrganizerUnlocked(): boolean | null {
     let cancelled = false;
     void createClient()
       .from('events')
-      .select('guest_limit')
+      .select('guest_limit,is_blocked')
       .eq('user_id', userId)
       .then(({ data, error }) => {
         if (cancelled) return;
@@ -26,7 +26,7 @@ export function useOrganizerUnlocked(): boolean | null {
           setResult({ userId, unlocked: false });
           return;
         }
-        const paid = (data || []).some((row) => !isFreeGuestTier(row.guest_limit));
+        const paid = (data || []).some((row) => !isFreeGuestTier(row.guest_limit) && row.is_blocked !== true);
         setResult({ userId, unlocked: paid });
       });
     return () => {

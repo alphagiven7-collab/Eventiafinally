@@ -53,8 +53,9 @@ export default function DuplicateTableMerger({
             Regrouper les tables en double ({preview.removed})
           </summary>
           <p>
-            Seules les différences d’accents, de majuscules et d’espaces sont regroupées. Aucun invité ni
-            placement n’est supprimé. Les doublons d’invités restent comptés.
+            Les différences d’accents, de majuscules et d’espaces, ainsi que Colossien/Colossiens et
+            Philipien/Philippien, sont reconnues. Aucun invité ni placement n’est supprimé. Les doublons
+            d’invités restent comptés.
           </p>
           <ul className="my-3 space-y-2">
             {preview.groups.map(({ members, kept }) => (
@@ -67,8 +68,8 @@ export default function DuplicateTableMerger({
             ))}
           </ul>
           <p>
-            La plus grande capacité existante est conservée, sans addition. Les variantes orthographiques
-            différentes ne sont pas fusionnées automatiquement.
+            La plus grande capacité existante est conservée, sans addition. Les autres variantes
+            orthographiques ne sont pas fusionnées automatiquement.
           </p>
           <label className="my-2 flex min-h-11 items-center gap-2">
             <input

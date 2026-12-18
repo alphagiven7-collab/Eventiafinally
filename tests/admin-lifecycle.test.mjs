@@ -245,8 +245,8 @@ test('duplicate tables share one key without guessing spelling or summing capaci
     { name: 'Éphésien', seats: 10 },
     { name: ' table EPHESIEN ', seats: 14 },
     { name: 'Éphésien', seats: 8 },
-    { name: 'Philipien', seats: 12 },
-    { name: 'PHILIPPIEN', seats: 6 },
+    { name: 'Parents A', seats: 12 },
+    { name: 'Parents B', seats: 6 },
   ];
   const before = JSON.stringify(input);
   const preview = consolidateTables(input);
@@ -289,7 +289,7 @@ function settingsClient(payload, { conflict = false, error = null } = {}) {
           filters.push([k, v]);
           return q;
         },
-        maybeSingle: async () => ({ data: { payload }, error: null }),
+        maybeSingle: async () => ({ data: { payload, updated_at: '2026-12-18T15:00:00Z' }, error: null }),
         update(v) {
           writing = true;
           calls.push(v);
@@ -325,7 +325,7 @@ test('table consolidation writes only settings, preserves payload and rejects st
   assert.deepEqual(fixture.filters, [
     ['event_id', 'event'],
     ['event_id', 'event'],
-    ['payload', JSON.stringify(payload)],
+    ['updated_at', '2026-12-18T15:00:00Z'],
   ]);
   const stale = settingsClient({ tables: [{ name: 'Autre', seats: 8 }] });
   assert.match((await saveConsolidatedTables(stale.client, 'event', tables)).error, /changé/);
@@ -344,4 +344,81 @@ test('merged table choices show one canonical option while retaining unconfigure
   assert.deepEqual(tableChoicesFor(tables, 'Amis'), ['Éphésien', 'Amis']);
   assert.equal(tableChoiceValue(tables, 'Amis'), 'Amis');
   assert.equal(tableChoiceValue(tables, undefined), '');
+});
+
+test('known biblical table variants share identity but unrelated names stay distinct', () => {
+  const { tableNameKey } = load('src/lib/guests/seating.ts');
+  assert.equal(tableNameKey('Colossien'), tableNameKey('COLOSSIENS'));
+  assert.equal(tableNameKey('Philipien'), tableNameKey('PHILIPPIEN'));
+  assert.notEqual(tableNameKey('Jean'), tableNameKey('Jean 2'));
+  const preview = consolidateTables([
+    { name: 'Colossien', seats: 22 },
+    { name: 'COLOSSIENS', seats: 7 },
+    { name: 'Philipien', seats: 12 },
+    { name: 'PHILIPPIEN', seats: 6 },
+  ]);
+  assert.equal(preview.removed, 2);
+  assert.equal(preview.tables[0].seats, 22);
+  assert.equal(preview.tables[1].seats, 12);
+});
+
+test('large invitation payload stays in body rather than overflowing the update URL', async () => {
+  const { createClient } = require('@supabase/supabase-js');
+  const tables = [
+    { name: 'Amis', seats: 8 },
+    { name: 'AMIS', seats: 6 },
+  ];
+  const payload = { tables, image: 'data:image/jpeg;base64,' + 'A'.repeat(100000) };
+  const requests = [];
+  const client = createClient('https://example.supabase.co', 'test-anon-key', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (url, init) => {
+        requests.push({ url: String(url), method: init?.method, body: init?.body });
+        return new Response(
+          JSON.stringify(
+            init?.method === 'PATCH'
+              ? [{ event_id: 'event' }]
+              : { payload, updated_at: '2026-12-18T15:00:00Z' },
+          ),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        );
+      },
+    },
+  });
+  assert.equal((await saveConsolidatedTables(client, 'event', tables)).error, undefined);
+  const update = requests.find((r) => r.method === 'PATCH');
+  assert.ok(update.url.length < 500, `Update URL was ${update.url.length} characters`);
+  assert.ok(!update.url.includes('payload=eq.'));
+  assert.equal(JSON.parse(update.body).payload.image, payload.image);
+});
+
+test('missing settings revision never authorizes a write', async () => {
+  let writes = 0;
+  const tables = [
+    { name: 'Amis', seats: 8 },
+    { name: 'AMIS', seats: 4 },
+  ];
+  const client = {
+    from() {
+      return {
+        select() {
+          return this;
+        },
+        eq() {
+          return this;
+        },
+        maybeSingle: async () => ({ data: { payload: { tables } }, error: null }),
+        update() {
+          writes++;
+          throw Error('must not write');
+        },
+      };
+    },
+  };
+  assert.match((await saveConsolidatedTables(client, 'event', tables)).error, /changé/);
+  assert.equal(writes, 0);
 });

@@ -20,7 +20,11 @@ export function normalizeTableName(name: string | null | undefined): string {
 
 /** Shared identity for table settings, assignments, search and CSV matching. */
 export function tableNameKey(name: string | null | undefined): string {
-  return normalizeGuestName(normalizeTableName(name));
+  const key = normalizeGuestName(normalizeTableName(name));
+  // Explicit aliases only, shared by settings, assignments and CSV. No fuzzy matching.
+  if (key === 'colossien') return 'colossiens';
+  if (key === 'philipien') return 'philippien';
+  return key;
 }
 
 export function tableChoicesFor(tables: { name: string }[], current?: string): string[] {

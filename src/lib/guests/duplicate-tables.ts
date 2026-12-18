@@ -3,7 +3,7 @@ import { tableNameKey } from './seating';
 
 type Table = { name: string; seats: number };
 
-/** Only accent/case/spacing variants are equivalent; never guess spelling corrections. */
+/** Only normalized names and explicitly known aliases are equivalent. */
 export function consolidateTables(tables: Table[]) {
   const byKey = new Map<string, Table[]>();
   for (const table of tables) {
@@ -36,13 +36,16 @@ export async function saveConsolidatedTables(client: SupabaseClient, eventId: st
   const stale = 'Les réglages ont changé. Rechargez la page avant de regrouper les tables.';
   const { data, error } = await client
     .from('event_settings')
-    .select('payload')
+    .select('payload, updated_at')
     .eq('event_id', eventId)
     .maybeSingle();
-  if (error) return { error: error.message };
+  if (error) return { error: tableMergeError(error.message) };
   const payload = data?.payload;
+  const version = data?.updated_at;
   if (
     !payload ||
+    typeof version !== 'string' ||
+    !version ||
     !Array.isArray(payload.tables) ||
     payload.tables.length !== expected.length ||
     !expected.every((t, i) => payload.tables[i]?.name === t.name && payload.tables[i]?.seats === t.seats)
@@ -54,9 +57,15 @@ export async function saveConsolidatedTables(client: SupabaseClient, eventId: st
     .from('event_settings')
     .update({ payload: { ...payload, tables: preview.tables } })
     .eq('event_id', eventId)
-    .eq('payload', JSON.stringify(payload))
+    .eq('updated_at', version)
     .select('event_id');
-  if (saved.error) return { error: saved.error.message };
+  if (saved.error) return { error: tableMergeError(saved.error.message) };
   if (saved.data?.length !== 1) return { error: stale };
   return { tables: preview.tables };
+}
+
+function tableMergeError(message: string): string {
+  return /failed to fetch|fetch failed|networkerror|load failed/i.test(message)
+    ? 'Connexion interrompue. Le regroupement n’est pas confirmé. Rechargez la page pour vérifier les tables avant de réessayer.'
+    : message;
 }

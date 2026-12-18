@@ -24,6 +24,7 @@ import {
 import TaskDialog from '@/components/admin/TaskDialog';
 import TableCsvCleanup from '@/components/admin/TableCsvCleanup';
 import TableCsvUpdater from '@/components/admin/TableCsvUpdater';
+import TableRenameCsv from '@/components/admin/TableRenameCsv';
 import DuplicateTableMerger from '@/components/admin/DuplicateTableMerger';
 import { parseGuestCsv } from '@/lib/guests/csv';
 import { isSupabaseReady } from '@/config/supabase';
@@ -1485,6 +1486,23 @@ function GuestManagementContent() {
               onMerged={(next) => setEvents((current) => current.map((event) =>
                 event.id === selectedEventId ? { ...event, tables: next } : event,
               ))}
+            />
+            <TableRenameCsv
+              key={`rename-${selectedEventId}`}
+              eventId={selectedEventId}
+              tables={tables}
+              guests={guests}
+              onUpdated={async () => {
+                if (!selectedEvent) return;
+                const client = createClient();
+                const [full, result] = await Promise.all([
+                  fetchInvitationBySlug(client, selectedEvent.slug),
+                  listAllEventGuests(client, selectedEventId),
+                ]);
+                if (!full || result.error) throw Error('Actualisation impossible.');
+                setEvents(current => current.map(event => event.id === selectedEventId ? { ...event, tables: full.tables } : event));
+                setGuests(result.guests);
+              }}
             />
             <label className="block text-sm font-semibold">
               Rechercher une table

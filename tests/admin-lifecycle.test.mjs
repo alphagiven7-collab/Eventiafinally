@@ -422,3 +422,85 @@ test('missing settings revision never authorizes a write', async () => {
   assert.match((await saveConsolidatedTables(client, 'event', tables)).error, /changé/);
   assert.equal(writes, 0);
 });
+
+const { previewTableRenames, applyTableRenames, tableRenameTemplate } = load('src/lib/guests/table-rename-csv.ts');
+test('rename CSV previews placement changes but preserves capacities and guests', () => {
+  const p = previewTableRenames('ancien_nom;nouveau_nom\nParents;Or', tables, [guest]);
+  assert.deepEqual(p.issues, []);
+  assert.deepEqual(p.changes, [{ before: 'Parents', after: 'Or', guests: [{ id: guest.id, before: 'Parents' }] }]);
+  assert.equal(tables[0].seats, 4);
+  assert.equal(guest.table_number, 'Parents');
+  assert.equal(previewTableRenames(tableRenameTemplate(tables), tables, [guest]).changes.length, 0);
+});
+test('rename CSV blocks missing, ambiguous, repeated names and collisions including unconfigured placements', () => {
+  for (const csv of [
+    'nom,table\nParents,Or',
+    'ancien_nom,nouveau_nom\nInconnue,Or',
+    'ancien_nom,nouveau_nom\nParents,',
+    'ancien_nom,nouveau_nom\nParents,Amis',
+    'ancien_nom,nouveau_nom\nParents,Or\nParents,Argent',
+    'ancien_nom,nouveau_nom\nParents,Or\nAmis,Or',
+    'ancien_nom,nouveau_nom\nParents,Amis\nAmis,Parents',
+  ]) assert.ok(previewTableRenames(csv, tables, [guest]).issues.length, csv);
+  assert.ok(previewTableRenames('ancien_nom,nouveau_nom\nParents,Or', [...tables, { name: 'PARENTS', seats: 8 }], [guest]).issues.length);
+  assert.ok(previewTableRenames('ancien_nom,nouveau_nom\nParents,Or', tables, [{ ...guest, table_number: 'Or' }]).issues.length);
+});
+function renameClient({ failGuest = false, conflict = false, networkSettings = false } = {}) {
+  const writes = [], payload = { tables, theme: 'keep' };
+  const client = { from(table) {
+    let values, filters = [];
+    const q = {
+      select() { return q; }, eq(k,v) { filters.push([k,v]); return q; },
+      maybeSingle: async () => ({ data: { payload, updated_at: 'version' }, error: null }),
+      update(v) { values=v; return q; },
+      then(resolve, reject) {
+        writes.push({ table, values, filters });
+        if (table === 'event_settings' && networkSettings) return Promise.reject(Error('network')).then(resolve,reject);
+        return Promise.resolve({ data: table === 'guests' ? [{ id: guest.id }] : conflict ? [] : [{ event_id: 'event' }], error: table === 'guests' && failGuest && values.table_number === 'Or' ? { message: 'denied' } : null }).then(resolve,reject);
+      },
+    }; return q;
+  }};
+  return { client, writes };
+}
+test('rename writes only scoped table_number and settings names; other payload and capacity survive', async () => {
+  const csv = 'ancien_nom,nouveau_nom\nParents,Or';
+  const expected = previewTableRenames(csv, tables, [guest]), f = renameClient();
+  const r = await applyTableRenames(f.client, 'event', csv, expected, tables, [guest]);
+  assert.equal(r.completed, 1);
+  assert.deepEqual(f.writes[0], { table: 'guests', values: { table_number: 'Or' }, filters: [['event_id','event'],['id',guest.id],['table_number','Parents']] });
+  assert.deepEqual(f.writes[1].values, { payload: { theme: 'keep', tables: [{ name: 'Or', seats: 4 },tables[1]] } });
+  assert.deepEqual(f.writes[1].filters, [['event_id','event'],['updated_at','version']]);
+});
+test('rename blocks stale guest snapshots, restores failed guest writes and never retries uncertain settings', async () => {
+  const csv = 'ancien_nom,nouveau_nom\nParents,Or', expected = previewTableRenames(csv, tables, [guest]);
+  const stale = renameClient();
+  await assert.rejects(applyTableRenames(stale.client,'event',csv,expected,tables,[]), /changé/);
+  assert.equal(stale.writes.length,0);
+  const failed = renameClient({ failGuest: true });
+  await assert.rejects(applyTableRenames(failed.client,'event',csv,expected,tables,[guest]), /rétablis/);
+  assert.equal(failed.writes[1].values.table_number, 'Parents');
+  const uncertain = renameClient({ networkSettings: true });
+  await assert.rejects(applyTableRenames(uncertain.client,'event',csv,expected,tables,[guest]), /incertain/);
+  assert.equal(uncertain.writes.length,2);
+});
+
+test('rename settings conflicts never claim success or repeat guest writes', async () => {
+  const csv = 'ancien_nom,nouveau_nom\nParents,Or', expected = previewTableRenames(csv, tables, [guest]);
+  const f = renameClient({ conflict: true });
+  await assert.rejects(applyTableRenames(f.client,'event',csv,expected,tables,[guest]), /Des placements peuvent déjà/);
+  assert.equal(f.writes.length,2);
+});
+
+test('rename skips unknown, ambiguous and conflicting rows and applies valid rows only', async () => {
+  const csv='ancien_nom,nouveau_nom\nParents,Or\nInconnue,Bleu\nAmis,Parents';
+  const preview=previewTableRenames(csv,tables,[guest]);
+  assert.equal(preview.fatal,false);
+  assert.equal(preview.issues.length,2);
+  assert.equal(preview.changes.length,1);
+  const f=renameClient();
+  assert.equal((await applyTableRenames(f.client,'event',csv,preview,tables,[guest])).completed,1);
+  assert.equal(f.writes[1].values.payload.tables[1].name,'Amis');
+  const duplicates=previewTableRenames('ancien_nom,nouveau_nom\nParents,Or\nParents,Argent\nAmis,Bleu',tables,[guest]);
+  assert.equal(duplicates.issues.length,2);
+  assert.deepEqual(duplicates.changes.map(c=>c.before),['Amis']);
+});

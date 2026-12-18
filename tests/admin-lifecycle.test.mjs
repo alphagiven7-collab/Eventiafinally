@@ -238,3 +238,110 @@ test('cleanup reference may contain id only and a CSV blank table still preserve
   assert.equal(previewTableCleanup('id\n' + guest.id, list, 'groom').changes[0].id, 'other');
   assert.equal(previewTableCleanup('nom,table\nAline,', list, 'groom').changes.length, 1);
 });
+
+const { consolidateTables, saveConsolidatedTables } = load('src/lib/guests/duplicate-tables.ts');
+test('duplicate tables share one key without guessing spelling or summing capacities', () => {
+  const input = [
+    { name: 'Éphésien', seats: 10 },
+    { name: ' table EPHESIEN ', seats: 14 },
+    { name: 'Éphésien', seats: 8 },
+    { name: 'Philipien', seats: 12 },
+    { name: 'PHILIPPIEN', seats: 6 },
+  ];
+  const before = JSON.stringify(input);
+  const preview = consolidateTables(input);
+  assert.deepEqual(preview.tables, [input[1], input[3], input[4]]);
+  assert.equal(preview.groups.length, 1);
+  assert.equal(preview.removed, 2);
+  assert.equal(JSON.stringify(input), before);
+  assert.equal(consolidateTables(preview.tables).removed, 0);
+});
+test('table CSV accepts every original placement after explicit consolidation', () => {
+  const guests = ['Éphésien', 'EPHESIEN', 'table éphésien'].map((name, i) => ({
+    ...guest,
+    id: String(i),
+    name: `Invité ${i}`,
+    table_number: name,
+  }));
+  const tables = [
+    { name: 'Éphésien', seats: 10 },
+    { name: 'EPHESIEN', seats: 12 },
+  ];
+  const text = 'id,nom,table\n0,Invité 0,Éphésien\n1,Invité 1,Éphésien\n2,Invité 2,Éphésien';
+  assert.equal(previewTableCsv(text, guests, tables).issues.length, 3);
+  const result = previewTableCsv(text, guests, consolidateTables(tables).tables);
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.newTables, []);
+  assert.equal(guests.length, 3);
+});
+function settingsClient(payload, { conflict = false, error = null } = {}) {
+  const calls = [],
+    filters = [];
+  let writing = false;
+  const client = {
+    from(table) {
+      calls.push(table);
+      const q = {
+        select() {
+          return q;
+        },
+        eq(k, v) {
+          filters.push([k, v]);
+          return q;
+        },
+        maybeSingle: async () => ({ data: { payload }, error: null }),
+        update(v) {
+          writing = true;
+          calls.push(v);
+          return q;
+        },
+        then(resolve) {
+          return Promise.resolve({
+            data: conflict ? [] : [{ event_id: 'event' }],
+            error,
+          }).then(resolve);
+        },
+      };
+      return q;
+    },
+  };
+  return { client, calls, filters, writing: () => writing };
+}
+test('table consolidation writes only settings, preserves payload and rejects stale settings', async () => {
+  const tables = [
+    { name: 'Amis', seats: 4 },
+    { name: 'AMIS', seats: 8 },
+  ];
+  const payload = { tables, drinks: [{ name: 'Eau' }], custom: 'conserver' };
+  const fixture = settingsClient(payload);
+  const result = await saveConsolidatedTables(fixture.client, 'event', tables);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.tables, [tables[1]]);
+  assert.deepEqual(fixture.calls, [
+    'event_settings',
+    'event_settings',
+    { payload: { ...payload, tables: [tables[1]] } },
+  ]);
+  assert.deepEqual(fixture.filters, [
+    ['event_id', 'event'],
+    ['event_id', 'event'],
+    ['payload', JSON.stringify(payload)],
+  ]);
+  const stale = settingsClient({ tables: [{ name: 'Autre', seats: 8 }] });
+  assert.match((await saveConsolidatedTables(stale.client, 'event', tables)).error, /changé/);
+  assert.equal(stale.writing(), false);
+  const conflict = settingsClient(payload, { conflict: true });
+  assert.match((await saveConsolidatedTables(conflict.client, 'event', tables)).error, /changé/);
+  const denied = settingsClient(payload, { error: { message: 'refusé' } });
+  assert.equal((await saveConsolidatedTables(denied.client, 'event', tables)).error, 'refusé');
+});
+
+test('merged table choices show one canonical option while retaining unconfigured placements', () => {
+  const { tableChoicesFor, tableChoiceValue } = load('src/lib/guests/seating.ts');
+  const tables = [{ name: 'Éphésien', seats: 8 }];
+  assert.deepEqual(tableChoicesFor(tables, 'EPHESIEN'), ['Éphésien']);
+  assert.equal(tableChoiceValue(tables, 'EPHESIEN'), 'Éphésien');
+  assert.deepEqual(tableChoicesFor(tables, 'Amis'), ['Éphésien', 'Amis']);
+  assert.equal(tableChoiceValue(tables, 'Amis'), 'Amis');
+  assert.equal(tableChoiceValue(tables, undefined), '');
+});

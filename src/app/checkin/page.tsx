@@ -8,7 +8,7 @@ import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { isSupabaseReady } from '@/config/supabase';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/providers/auth-provider';
-import { listInvitations } from '@/lib/events/store';
+import { listCheckinEvents } from '@/lib/guests/checkin-events';
 import { checkInGuest, CheckInResult, listAllEventGuests, lookupGuestByToken, tokenFromInviteLink } from '@/lib/guests/store';
 import { cardBelongsToEvent, pickDefaultEvent } from '@/lib/guests/checkin-rules';
 import { EventWithSettings, Guest } from '@/types';
@@ -17,10 +17,11 @@ import { formatTableLabel } from '@/lib/guests/seating';
 const LAST_EVENT_KEY = 'eventia_checkin_event';
 
 export default function CheckInPage() {
+  const { user } = useAuth();
   return (
     <ProtectedRoute>
       <Suspense fallback={null}>
-        <CheckInContent />
+        <CheckInContent key={user?.id || 'signed-out'} />
       </Suspense>
     </ProtectedRoute>
   );
@@ -109,6 +110,7 @@ function CheckInContent() {
   const params = useSearchParams();
   const [events, setEvents] = useState<EventWithSettings[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(isSupabaseReady());
+  const [eventsError, setEventsError] = useState('');
   const [chosenId, setChosenId] = useState(params.get('event') || '');
   const [guests, setGuests] = useState<Guest[]>([]);
   const [inputMode, setInputMode] = useState<'scan' | 'manual' | 'name'>('scan');
@@ -120,9 +122,13 @@ function CheckInContent() {
   useEffect(() => {
     if (!user?.id || !isSupabaseReady()) return;
     let cancelled = false;
-    listInvitations(createClient(), user.id).then((rows) => {
+    listCheckinEvents(createClient(), user.id).then((rows) => {
       if (cancelled) return;
       setEvents(rows);
+      setLoadingEvents(false);
+    }).catch((error) => {
+      if (cancelled) return;
+      setEventsError(error instanceof Error ? error.message : 'Chargement impossible. Rechargez la page.');
       setLoadingEvents(false);
     });
     return () => { cancelled = true; };
@@ -291,7 +297,9 @@ function CheckInContent() {
       </header>
 
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 py-6">
-        {!loadingEvents && events.length === 0 ? (
+        {eventsError ? (
+          <p role="alert" className="rounded-xl bg-white p-4 text-red-700">{eventsError}</p>
+        ) : !loadingEvents && events.length === 0 ? (
           <section className="rounded-[28px] border border-[#E8E0D8] bg-white px-5 py-8 text-center shadow-sm">
             <h2 className="text-xl font-semibold text-[#1A1A2E]">Aucun mariage à accueillir</h2>
             <p className="mt-2 text-sm text-[#6B5B4F]">Créez d’abord une invitation, puis revenez ici le jour J.</p>

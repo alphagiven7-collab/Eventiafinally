@@ -24,6 +24,7 @@ import {
 import TaskDialog from '@/components/admin/TaskDialog';
 import TableCsvCleanup from '@/components/admin/TableCsvCleanup';
 import TableCsvUpdater from '@/components/admin/TableCsvUpdater';
+import DuplicateTableMerger from '@/components/admin/DuplicateTableMerger';
 import { parseGuestCsv } from '@/lib/guests/csv';
 import { isSupabaseReady } from '@/config/supabase';
 import { createClient } from '@/lib/supabase/client';
@@ -33,6 +34,9 @@ import {
   isCoupleName,
   normalizeGuestName,
   normalizeTableName,
+  tableNameKey,
+  tableChoicesFor,
+  tableChoiceValue,
   seatsAtTable,
 } from '@/lib/guests/seating';
 import { SUPABASE_REQUIRED } from '@/providers/auth-provider';
@@ -66,7 +70,7 @@ function drinkLabel(guest: Guest, names: ReadonlyMap<string, string>): string {
 }
 
 function tableKey(name: string | null | undefined): string {
-  return normalizeTableName(name).toLocaleLowerCase('fr');
+  return tableNameKey(name);
 }
 
 function normalizeGuestGroup(group?: string | null): string {
@@ -184,8 +188,7 @@ function GuestAddForm({
     }
   };
 
-  const tableChoices = [...tables.map((table) => table.name)];
-  if (tableNumber && !tableChoices.includes(tableNumber)) tableChoices.push(tableNumber);
+  const tableChoices = tableChoicesFor(tables, tableNumber);
 
   return (
     <form
@@ -216,7 +219,7 @@ function GuestAddForm({
       <div className="flex gap-2">
         <select
           aria-label="Table du nouvel invité"
-          value={tableNumber}
+          value={tableChoiceValue(tables, tableNumber)}
           onChange={(event) => onTableChange(event.target.value)}
           className="min-w-0 flex-1 min-h-11 px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-lg text-sm bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100"
         >
@@ -1033,11 +1036,7 @@ function GuestManagementContent() {
     ? (selectedEvent.guestLimit ?? guestCapacity(selectedEvent.guestPack))
     : guestCapacity();
   const withoutTable = useMemo(() => guests.filter((guest) => !guest.table_number?.trim()), [guests]);
-  const tableChoices = (current?: string) => {
-    const names = tables.map((table) => table.name);
-    if (current && !names.includes(current)) names.push(current);
-    return names;
-  };
+  const tableChoices = (current?: string) => tableChoicesFor(tables, current);
 
   const previewCsvText = (text: string, defaultSide = importFamilySide) => {
     const parsed = parseGuestCsv(
@@ -1479,6 +1478,14 @@ function GuestManagementContent() {
 
         {activeTab === 'tables' && (
           <section className="space-y-3">
+            <DuplicateTableMerger
+              key={selectedEventId}
+              eventId={selectedEventId}
+              tables={tables}
+              onMerged={(next) => setEvents((current) => current.map((event) =>
+                event.id === selectedEventId ? { ...event, tables: next } : event,
+              ))}
+            />
             <label className="block text-sm font-semibold">
               Rechercher une table
               <input
@@ -1729,7 +1736,7 @@ function GuestManagementContent() {
                             </span>
                             <select
                               aria-label={`Changer la table de ${guest.name}`}
-                              value={guest.table_number || ''}
+                              value={tableChoiceValue(tables, guest.table_number)}
                               onChange={(event) => void assignTable(guest, event.target.value)}
                               className="min-h-10 max-w-48 rounded-lg border border-gray-200 bg-gray-50 px-2 text-xs text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
                             >
@@ -2514,7 +2521,7 @@ function GuestManagementContent() {
                             </select>
                             <select
                               aria-label={`Table de ${g.name}`}
-                              value={g.table_number || ''}
+                              value={tableChoiceValue(tables, g.table_number)}
                               onChange={(e) => void assignTable(g, e.target.value)}
                               className="min-w-0 w-full sm:max-w-xs min-h-11 px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-lg text-sm bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100"
                             >
@@ -2879,7 +2886,7 @@ function GuestManagementContent() {
             <div>
               <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Table</label>
               <select
-                value={editingGuest.table_number || ''}
+                value={tableChoiceValue(tables, editingGuest.table_number)}
                 onChange={(e) =>
                   setEditingGuest({ ...editingGuest, table_number: e.target.value || undefined })
                 }

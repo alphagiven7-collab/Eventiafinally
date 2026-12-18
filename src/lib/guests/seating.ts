@@ -18,6 +18,29 @@ export function normalizeTableName(name: string | null | undefined): string {
   return value.trim();
 }
 
+/** Shared identity for table settings, assignments, search and CSV matching. */
+export function tableNameKey(name: string | null | undefined): string {
+  const key = normalizeGuestName(normalizeTableName(name));
+  // Explicit aliases only, shared by settings, assignments and CSV. No fuzzy matching.
+  if (key === 'colossien') return 'colossiens';
+  if (key === 'philipien') return 'philippien';
+  return key;
+}
+
+export function tableChoicesFor(tables: { name: string }[], current?: string): string[] {
+  const choices = new Map<string, string>();
+  for (const table of tables) {
+    const key = tableNameKey(table.name);
+    if (key && !choices.has(key)) choices.set(key, table.name);
+  }
+  if (current && !choices.has(tableNameKey(current))) choices.set(tableNameKey(current), current);
+  return [...choices.values()];
+}
+
+export function tableChoiceValue(tables: { name: string }[], current?: string): string {
+  return tables.find((t) => tableNameKey(t.name) === tableNameKey(current))?.name || current || '';
+}
+
 export function formatTableLabel(name: string | null | undefined): string {
   const normalized = normalizeTableName(name);
   return normalized ? `Table ${normalized}` : 'Sans table';

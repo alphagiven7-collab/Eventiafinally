@@ -1,5 +1,5 @@
 import { parseCsv } from './csv';
-import { normalizeGuestName, normalizeTableName, seatsAtTable } from './seating';
+import { normalizeGuestName, normalizeTableName, seatsAtTable, tableNameKey } from './seating';
 import type { Guest } from '@/types';
 export type TableChange = { id: string; name: string; before: string; after: string };
 export function previewTableCsv(text: string, guests: Guest[], tables: { name: string; seats: number }[]) {
@@ -55,14 +55,14 @@ export function previewTableCsv(text: string, guests: Guest[], tables: { name: s
     }
     seen.add(guest.id);
     const matchingTables = tables.filter(
-      (t) => normalizeGuestName(normalizeTableName(t.name)) === normalizeGuestName(next),
+      (t) => tableNameKey(t.name) === tableNameKey(next),
     );
     if (matchingTables.length > 1) {
       issues.push(`Ligne ${row.line} : nom de table ambigu.`);
       continue;
     }
     const table = matchingTables[0] ||
-      newTables.find((t) => normalizeGuestName(t.name) === normalizeGuestName(next)) || {
+      newTables.find((t) => tableNameKey(t.name) === tableNameKey(next)) || {
         name: next,
         seats: 0,
       };
@@ -82,8 +82,7 @@ export function previewTableCsv(text: string, guests: Guest[], tables: { name: s
     const seats = projected
       .filter(
         (g) =>
-          normalizeGuestName(normalizeTableName(g.table_number)) ===
-          normalizeGuestName(normalizeTableName(table.name)),
+          tableNameKey(g.table_number) === tableNameKey(table.name),
       )
       .reduce((n, g) => n + seatsAtTable(g), 0);
     if (newTables.includes(table)) table.seats = Math.max(1, seats);

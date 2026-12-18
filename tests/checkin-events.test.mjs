@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const require = createRequire(import.meta.url),
   ts = require('typescript'),
   Module = require('module');
-function fixture(role, { roleError = false, eventsError = false, count = 1 } = {}) {
+function fixture(role, { roleError = false, eventsError = false, count = 1, ownerError = false } = {}) {
   const calls = [];
   const m = new Module('checkin-events');
   m.require = () => ({
@@ -18,13 +18,14 @@ function fixture(role, { roleError = false, eventsError = false, count = 1 } = {
   m._compile(
     ts.transpileModule(
       readFileSync(new URL('../src/lib/guests/checkin-events.ts', import.meta.url), 'utf8'),
-      { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+      { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
     ).outputText,
     'checkin-events',
   );
   const client = {
     from(table) {
       calls.push(table);
+      let ids = [];
       let start = 0,
         end = 0;
       const q = {
@@ -33,6 +34,11 @@ function fixture(role, { roleError = false, eventsError = false, count = 1 } = {
         },
         eq(k, v) {
           calls.push([k, v]);
+          return q;
+        },
+        in(k, v) {
+          ids = v;
+          calls.push(['owners', ...v]);
           return q;
         },
         order() {
@@ -47,10 +53,14 @@ function fixture(role, { roleError = false, eventsError = false, count = 1 } = {
         maybeSingle: async () => ({ data: { role }, error: roleError ? {} : null }),
         then(resolve) {
           return Promise.resolve({
-            error: eventsError ? {} : null,
-            data: Array.from({ length: Math.max(0, Math.min(count, end + 1) - start) }, (_, i) => ({
-              id: String(start + i),
-            })),
+            error: (table === 'users' ? ownerError : eventsError) ? {} : null,
+            data:
+              table === 'users'
+                ? ids.map((id) => ({ id, full_name: id === 'owner-0' ? 'Compte Alpha' : '' }))
+                : Array.from({ length: Math.max(0, Math.min(count, end + 1) - start) }, (_, i) => ({
+                    id: String(start + i),
+                    user_id: 'owner-' + ((start + i) % 2),
+                  })),
           }).then(resolve);
         },
       };
@@ -83,4 +93,13 @@ test('role errors fail closed and event failures are not disguised as empty list
   await assert.rejects(f.run(), /droits/);
   assert.ok(!f.calls.includes('events'));
   await assert.rejects(fixture('super_admin', { eventsError: true }).run(), /charger/);
+});
+
+test('super admin labels distinguish owners and missing names without exposing email', async () => {
+  const f = fixture('super_admin', { count: 2 });
+  const rows = await f.run();
+  assert.equal(rows[0].ownerName, 'Compte Alpha');
+  assert.equal(rows[1].ownerName, 'Compte sans nom');
+  assert.ok(!('email' in rows[0]));
+  await assert.rejects(fixture('super_admin', { ownerError: true }).run(), /noms des comptes/);
 });

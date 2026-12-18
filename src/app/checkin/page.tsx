@@ -8,11 +8,11 @@ import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { isSupabaseReady } from '@/config/supabase';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/providers/auth-provider';
-import { listCheckinEvents } from '@/lib/guests/checkin-events';
+import { listCheckinEvents, type CheckinEvent } from '@/lib/guests/checkin-events';
 import { checkInGuest, CheckInResult, listAllEventGuests, lookupGuestByToken, tokenFromInviteLink } from '@/lib/guests/store';
 import { cardBelongsToEvent, pickDefaultEvent } from '@/lib/guests/checkin-rules';
-import { EventWithSettings, Guest } from '@/types';
-import { formatTableLabel } from '@/lib/guests/seating';
+import { Guest } from '@/types';
+import { formatTableLabel, normalizeGuestName } from '@/lib/guests/seating';
 
 const LAST_EVENT_KEY = 'eventia_checkin_event';
 
@@ -108,8 +108,9 @@ function readStoredEvent(): string {
 function CheckInContent() {
   const { user } = useAuth();
   const params = useSearchParams();
-  const [events, setEvents] = useState<EventWithSettings[]>([]);
+  const [events, setEvents] = useState<CheckinEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(isSupabaseReady());
+  const [eventSearch, setEventSearch] = useState('');
   const [eventsError, setEventsError] = useState('');
   const [chosenId, setChosenId] = useState(params.get('event') || '');
   const [guests, setGuests] = useState<Guest[]>([]);
@@ -139,6 +140,14 @@ function CheckInContent() {
     [events, chosenId],
   );
   const currentEvent = events.find((event) => event.id === eventId) || null;
+  const hasAccountNames = events.some((event) => event.ownerName !== undefined);
+  const eventLabel = (event: CheckinEvent) => event.ownerName === undefined
+    ? event.title
+    : `${event.ownerName} — ${event.title} · ${event.slug}`;
+  const matchingEvents = events.filter((event) => normalizeGuestName(eventLabel(event)).includes(normalizeGuestName(eventSearch)));
+  // Filtering never switches the active wedding; only explicit selection does.
+  const selectedOutsideSearch = currentEvent && !matchingEvents.some((event) => event.id === eventId);
+
 
   const refreshGuests = useCallback(async () => {
     if (!eventId || !isSupabaseReady()) return;
@@ -271,6 +280,13 @@ function CheckInContent() {
           <h1 className="mt-2 text-2xl font-bold tracking-tight">Accueillir les invités</h1>
           {events.length > 1 ? (
             <div className="mt-3">
+              {hasAccountNames && <label className="mb-3 block text-sm text-white/90">
+                Rechercher par nom de compte ou mariage
+                <input type="search" aria-label="Rechercher un compte ou un mariage" value={eventSearch}
+                  onChange={(e) => setEventSearch(e.target.value)}
+                  placeholder="Nom du compte propriétaire"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 text-base text-white placeholder:text-white/60" />
+              </label>}
               <label htmlFor="checkin-event" className="text-xs font-semibold uppercase tracking-[0.14em] text-white/70">
                 Mariage accueilli
               </label>
@@ -280,15 +296,17 @@ function CheckInContent() {
                 onChange={(e) => chooseEvent(e.target.value)}
                 className="mt-1 min-h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 text-sm font-semibold text-white outline-none"
               >
-                {events.map((event) => (
+                {selectedOutsideSearch && <option value={currentEvent.id} className="text-[#1A1A2E]">{eventLabel(currentEvent)} (sélection actuelle)</option>}
+                {matchingEvents.map((event) => (
                   <option key={event.id} value={event.id} className="text-[#1A1A2E]">
-                    {event.title}{event.is_published ? '' : ' (brouillon)'}
+                    {eventLabel(event)}{event.is_published ? '' : ' (brouillon)'}
                   </option>
                 ))}
               </select>
+              {eventSearch && <p role="status" className="mt-2 text-sm text-white/80">{matchingEvents.length} mariage(s) correspondant(s). Le mariage actif reste inchangé jusqu’à votre sélection.</p>}
             </div>
           ) : currentEvent ? (
-            <p className="mt-1 text-sm font-semibold text-white/90">{currentEvent.title}</p>
+            <p className="mt-1 text-sm font-semibold text-white/90">{eventLabel(currentEvent)}</p>
           ) : null}
           <p className="mt-2 text-sm leading-relaxed text-white/80">
             Seules les cartes de ce mariage sont acceptées.

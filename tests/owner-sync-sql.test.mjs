@@ -52,7 +52,7 @@ test(
       group: 'Parents',
       ceremonies: ['civil'],
     };
-    const plan = { schedule: [{ ceremony: 'civil', date: '2027-06-10' }], guests: [guest] };
+    const plan = { schedule: [{ ceremony: 'civil', date: '2027-06-10' }], guests: [guest], seating: [{ ceremony: 'general', enabled: true, tables: [{ id: id(30), name: 'Parents', capacity: 8 }], assignments: [{ guestId: guest.id, tableId: id(30) }] }] };
     try {
       await db.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE SCHEMA auth;CREATE TABLE auth.users(id uuid PRIMARY KEY);CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;GRANT USAGE ON SCHEMA auth TO anon,authenticated;
  CREATE TABLE users(id uuid PRIMARY KEY,role text,full_name text,email text);CREATE FUNCTION is_super_admin() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$SELECT EXISTS(SELECT 1 FROM users WHERE id=auth.uid() AND role='super_admin')$$;
@@ -79,6 +79,7 @@ test(
       ])
         await db.exec(migration(n));
       await db.exec(migration('032_owner_guest_sync.sql'));
+      await db.exec(migration('033_general_guest_seating.sql'));
       for (const [e, u, limit, block] of [
         [event, owner, 10, false],
         [foreign, other, 10, false],
@@ -113,6 +114,7 @@ test(
         /plan_conflict/,
       );
       const preview = (await run(owner, () => sync())).rows[0].result;
+      assert.equal(preview.guests[0].table, 'Parents');
       assert.equal(preview.added, 1);
       assert.equal((await db.query('SELECT count(*)::int n FROM guests')).rows[0].n, 0);
       await assert.rejects(
@@ -130,6 +132,7 @@ test(
       await run(owner, () => sync(true));
       const saved = (await db.query('SELECT * FROM guests')).rows[0];
       assert.ok(saved.token);
+      assert.equal(saved.table_number, 'Parents');
       assert.equal(saved.event_id, event);
       await db.query(
         "UPDATE guests SET name='Target edit',status='confirmed',phone='target-phone' WHERE id=$1",

@@ -8,9 +8,12 @@ import { useAuth } from '@/providers/auth-provider';
 import ScheduleFields from './ScheduleFields';
 import TablePlanner from './TablePlanner';
 import GuestEntryForm from './GuestEntryForm';
+import GuestTableSelect from './GuestTableSelect';
 import {
   assignCeremonies,
   cleanSeating,
+  generalSeating,
+  placeGuests,
   ceremonyLabels,
   ceremonyKinds,
   emptyGuestPlan,
@@ -736,6 +739,16 @@ export default function GuestPlanner() {
                         Modifier
                       </button>
                     </div>
+                    <GuestTableSelect
+                      plan={plan}
+                      section={generalSeating(plan)}
+                      guest={item}
+                      onMove={(tableId) => {
+                        change(placeGuests(plan, generalSeating(plan), [item.id], tableId));
+                        setMessage(`Placement de ${item.name} mis à jour. Pensez à sauvegarder votre liste.`);
+                      }}
+                      onCreate={() => setView('tables')}
+                    />
                     {item.ceremonies.length > 0 && (
                       <p className="mt-2 flex flex-wrap gap-1.5">
                         {item.ceremonies.map((kind) => (
@@ -815,7 +828,7 @@ export default function GuestPlanner() {
                           removed &&
                           plan.guests.length &&
                           !window.confirm(
-                            'Retirer cette cérémonie supprimera ses tables et affectations, sans supprimer les invités. Pour conserver le placement, désactivez-le plutôt dans Tables. Continuer ?',
+                            'Retirer cette cérémonie supprimera uniquement ses tables et affectations spécifiques. Le placement principal et les invités seront conservés. Continuer ?',
                           )
                         )
                           return;
@@ -845,7 +858,7 @@ export default function GuestPlanner() {
                 </div>
               ))}
               <p>
-                {summary.unassigned} fiche(s) à répartir · {summary.missingPhones} téléphone(s) à compléter,
+                {summary.unassigned} fiche(s) sans cérémonie (facultatif) · {summary.missingPhones} téléphone(s) à compléter,
                 si nécessaire.
               </p>
               <p className="text-xs text-gray-400">

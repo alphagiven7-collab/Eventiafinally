@@ -41,6 +41,15 @@ npm run dev
 
 L'application sera disponible sur [http://localhost:3000](http://localhost:3000)
 
+### Placement principal des invités
+
+Avant de déployer le placement sans cérémonie de `/ma-liste`, appliquer les migrations SQL dans
+l’ordre jusqu’à `033_general_guest_seating.sql` (après `032_owner_guest_sync.sql`). Cette migration
+additive autorise un placement principal indépendant des cérémonies, sans modifier les données
+existantes ni les droits d’envoi. Les anciens placements par cérémonie restent disponibles dans
+« Placement par cérémonie (facultatif) ». Les modifications de la liste restent à sauvegarder avec
+le bouton « Sauvegarder » ; sans compte, elles restent temporaires.
+
 ### Vérifier la connexion
 
 `npm run test:auth` vérifie le retour de connexion, les liens expirés et les erreurs réseau avec des sessions simulées, sans identifiants Supabase.

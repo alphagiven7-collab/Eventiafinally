@@ -264,12 +264,14 @@ test(
       await click('Valider la fiche');
       await click('Tables');
       assert.equal(await page.$('form'), null);
-      assert.equal(await page.$('input[type=checkbox]'), null);
+      await click('Placement par cérémonie (facultatif)');
+      await page.select('select[aria-label="Placement à organiser"]', 'civil');
       await click('Créer une table');
       await label('Nom de la table', 'Parents');
       await label('Nombre de places (facultatif)', '6');
       await click('Enregistrer la table');
       const tableId = await page.$eval('select[aria-label="Table de Parents"]', (s) => s.options[1].value);
+      await click('Tous (1)');
       await page.select('select[aria-label="Table de Parents"]', tableId);
       await wait('4 / 6 places');
       await click('Options du placement');
@@ -277,7 +279,7 @@ test(
       assert.equal(await page.$('select[aria-label="Table de Parents"]'), null);
       await click('Réactiver le placement');
       await wait('4 / 6 places');
-      await page.select('section[aria-label="Placement par cérémonie"] > label select', 'religious');
+      await page.select('select[aria-label="Placement à organiser"]', 'religious');
       assert.equal(
         await page.$('select[aria-label="Table de Parents"]'),
         null,
@@ -289,17 +291,16 @@ test(
       const secondId = await page.$eval('select[aria-label="Table de Parents"]', (s) => s.options[1].value);
       await page.select('select[aria-label="Table de Parents"]', secondId);
       await wait('4 places');
-      await click('Placer plusieurs invités');
-      await label('Parents · 4 personne(s)', true);
-      await page.select('details fieldset select', '');
+      await page.click('input[aria-label="Sélectionner Parents"]');
+      await page.select('select[aria-label="Table pour la sélection"]', '');
       await click('Appliquer le placement');
       assert.equal(await page.$eval('select[aria-label="Table de Parents"]', (s) => s.value), '');
       await page.select('select[aria-label="Table de Parents"]', secondId);
 
       await click('Voir et modifier');
       await click('Supprimer la table');
-      await wait('Sans table');
-      assert.equal(await page.$eval('select[aria-label="Table de Parents"]', (s) => s.value), '');
+      await wait('Créez une table pour commencer le placement.');
+      assert.equal(await page.$('select[aria-label="Table de Parents"]'), null);
       await click('Invités');
       await wait('Parents');
       assert.equal((await page.$$('article')).length, 1);
@@ -384,3 +385,58 @@ test(
     }
   },
 );
+
+for (const width of [320, 390, 1280]) {
+  test(`quick general seating without ceremonies, direct guest action and bulk placement at ${width}px`, options, async () => {
+    const f = await fixture(width);
+    const { page, click, label, wait } = f;
+    page.on('dialog', (dialog) => dialog.accept());
+    try {
+      await page.goto(`${f.base.origin}/ma-liste`, { waitUntil: 'networkidle0' });
+      await click('Ajouter des invités');
+      await label('Une famille', true, 'form');
+      await label('Nom de la famille', 'Famille Kabeya', 'form');
+      await label('Nombre de personnes', '4', 'form');
+      await click('Valider la fiche');
+      await click('Ajouter des invités');
+      await label('Prénom et nom', 'Aline', 'form');
+      await click('Valider la fiche');
+      assert.equal(await page.$('input[type=date]'), null);
+      await click('Créer une table pour placer mes invités');
+      await wait('Une place pour chacun');
+      await click('Créer une table');
+      await label('Nom de la table', 'Amis');
+      await label('Nombre de places (facultatif)', '3');
+      await click('Enregistrer la table');
+      await click('Créer une table');
+      await label('Nom de la table', 'Parents');
+      await label('Nombre de places (facultatif)', '8');
+      await click('Enregistrer la table');
+      await click('Invités');
+      const select = 'select[aria-label="Table de Famille Kabeya"]';
+      const ids = await page.$eval(select, (el) => [...el.options].slice(1).map((o) => o.value));
+      await page.select(select, ids[0]);
+      await wait('Capacité dépassée');
+      await page.select(select, ids[1]);
+      assert.equal((await page.$eval(select, (el) => el.value)), ids[1]);
+      await click('Tables');
+      await wait('À placer (1)');
+      await click('Tous (2)');
+      await page.click('input[aria-label="Sélectionner Famille Kabeya"]');
+      await wait('1 fiche(s) sélectionnée(s) · 4 personne(s)');
+      await page.click('input[aria-label="Sélectionner Aline"]');
+      await wait('2 fiche(s) sélectionnée(s) · 5 personne(s)');
+      await page.select('select[aria-label="Table pour la sélection"]', ids[1]);
+      await click('Appliquer le placement');
+      await wait('5 / 8 places');
+      await click('Invités');
+      assert.equal(await page.$eval('select[aria-label="Table de Aline"]', (el) => el.value), ids[1]);
+      await page.select('select[aria-label="Table de Aline"]', '');
+      await click('Tables');
+      await wait('À placer (1)');
+      assert.equal(await page.$('select[aria-label="Placement à organiser"]'), null, 'no ceremony prerequisite');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, 'no horizontal overflow');
+      await page.screenshot({ path: `/tmp/eventia-quick-seating-${width}.png`, fullPage: true });
+    } finally { await f.browser.close(); }
+  });
+}

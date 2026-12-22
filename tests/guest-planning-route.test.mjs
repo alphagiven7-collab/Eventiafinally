@@ -156,3 +156,18 @@ test('missing schema is distinguished from network/permission failures, never re
   assert.equal(r.status, 503);
   assert.equal((await r.json()).code, 'planning_setup_required');
 });
+
+test('planning save accepts and returns general table assignments without any ceremony', async () => {
+  const f = fixture();
+  const guestId = '10000000-0000-4000-8000-000000000010';
+  const tableId = '10000000-0000-4000-8000-000000000020';
+  const document = {
+    schedule: [],
+    guests: [{ id: guestId, name: 'Famille', people: 4, group: '', phone: '', ceremonies: [] }],
+    seating: [{ ceremony: 'general', enabled: true, tables: [{ id: tableId, name: 'Amis', capacity: 8 }], assignments: [{ guestId, tableId }] }],
+  };
+  const response = await f.route.PUT(f.request({ document, expectedVersion: 0 }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(f.calls[0].args.p_document, document);
+  assert.deepEqual((await response.json()).plan.document, document);
+});

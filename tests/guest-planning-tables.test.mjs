@@ -7,7 +7,10 @@ const require = createRequire(import.meta.url),
 require.extensions['.ts'] = (m, f) =>
   m._compile(
     ts.transpileModule(readFileSync(f, 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+      },
     }).outputText,
     f,
   );
@@ -17,6 +20,11 @@ const {
   setCeremonySeating,
   assignCeremonies,
   tableOccupancy,
+  generalSeating,
+  generalTableName,
+  placeGuests,
+  updateSchedule,
+  guestPlanCsv,
 } = require('../src/lib/guest-planning/model.ts');
 const id = (n) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const guest = {
@@ -46,7 +54,10 @@ const plan = {
 test('table placement is optional, independent per ceremony, reversible and counts people', () => {
   assert.equal(guestPlanSchema.safeParse({ ...plan, seating: undefined }).success, true);
   assert.equal(tableOccupancy(plan, plan.seating[0], table.id), 4);
-  const hidden = setCeremonySeating(plan, { ...plan.seating[0], enabled: false });
+  const hidden = setCeremonySeating(plan, {
+    ...plan.seating[0],
+    enabled: false,
+  });
   assert.equal(hidden.seating[0].assignments.length, 1);
   const religious = setCeremonySeating(hidden, {
     ceremony: 'religious',
@@ -57,21 +68,33 @@ test('table placement is optional, independent per ceremony, reversible and coun
   assert.equal(guestPlanSchema.safeParse(religious).success, true);
   assert.equal(religious.seating.length, 2);
   assert.equal(
-    assignCeremonies(religious, [guest.id], ['religious']).seating.find((s) => s.ceremony === 'civil')
-      .assignments.length,
+    assignCeremonies(religious, [guest.id], ['religious']).seating.find(
+      (s) => s.ceremony === 'civil',
+    ).assignments.length,
     0,
   );
   assert.equal(cleanSeating({ ...plan, guests: [] }).seating[0].assignments.length, 0);
   assert.equal(
-    cleanSeating({ ...plan, seating: [{ ...plan.seating[0], tables: [] }] }).seating[0].assignments.length,
+    cleanSeating({ ...plan, seating: [{ ...plan.seating[0], tables: [] }] }).seating[0].assignments
+      .length,
     0,
   );
 });
 test('rejects duplicate tables, duplicate placement and attendance mismatches', () => {
   for (const seating of [
     [{ ...plan.seating[0], tables: [table, table] }],
-    [{ ...plan.seating[0], assignments: [plan.seating[0].assignments[0], plan.seating[0].assignments[0]] }],
-    [{ ...plan.seating[0], assignments: [{ guestId: id(90), tableId: table.id }] }],
+    [
+      {
+        ...plan.seating[0],
+        assignments: [plan.seating[0].assignments[0], plan.seating[0].assignments[0]],
+      },
+    ],
+    [
+      {
+        ...plan.seating[0],
+        assignments: [{ guestId: id(90), tableId: table.id }],
+      },
+    ],
     [{ ...plan.seating[0], ceremony: 'customary' }],
   ])
     assert.equal(guestPlanSchema.safeParse({ ...plan, seating }).success, false);
@@ -110,7 +133,8 @@ test(
         ev,
         confirm,
       ]);
-    const migration = (n) => readFileSync(new URL(`../supabase/migrations/${n}`, import.meta.url), 'utf8');
+    const migration = (n) =>
+      readFileSync(new URL(`../supabase/migrations/${n}`, import.meta.url), 'utf8');
     try {
       await db.exec(`CREATE ROLE anon NOLOGIN;CREATE ROLE authenticated NOLOGIN;CREATE SCHEMA auth;CREATE TABLE auth.users(id uuid PRIMARY KEY);
  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;GRANT USAGE ON SCHEMA auth TO anon,authenticated;
@@ -120,7 +144,8 @@ test(
  CREATE TABLE public.event_settings(event_id uuid PRIMARY KEY REFERENCES events(id),payload jsonb NOT NULL DEFAULT '{}');
  CREATE TABLE public.guests(id uuid PRIMARY KEY,event_id uuid REFERENCES events(id),name text,phone text,group_name text,adults integer,children integer,status text,table_number text,token text);
  `);
-      for (const u of [owner, admin, other]) await db.query('INSERT INTO auth.users VALUES($1)', [u]);
+      for (const u of [owner, admin, other])
+        await db.query('INSERT INTO auth.users VALUES($1)', [u]);
       await db.query(
         "INSERT INTO users VALUES($1,'organizer','Client','client@example.test'),($2,'super_admin','Admin','admin@example.test'),($3,'organizer','Other','other@example.test')",
         [owner, admin, other],
@@ -134,7 +159,46 @@ test(
       ])
         await db.exec(migration(n));
       await db.exec(migration('030_guest_planning_tables_import.sql'));
+      await db.exec(migration('033_general_guest_seating.sql'));
       await db.exec(migration('010_guest_packs.sql'));
+      const general = {
+        schedule: [],
+        guests: [{ ...guest, ceremonies: [] }],
+        seating: [{ ...plan.seating[0], ceremony: 'general' }],
+      };
+      assert.equal(
+        (await db.query('SELECT valid_guest_plan($1::jsonb) ok', [JSON.stringify(general)])).rows[0]
+          .ok,
+        true,
+      );
+      assert.equal(
+        (
+          await db.query('SELECT valid_guest_plan($1::jsonb) ok', [
+            JSON.stringify({
+              ...general,
+              seating: [
+                {
+                  ...general.seating[0],
+                  assignments: [{ guestId: id(99), tableId: table.id }],
+                },
+              ],
+            }),
+          ])
+        ).rows[0].ok,
+        false,
+      );
+      assert.equal(
+        (
+          await db.query('SELECT valid_guest_plan($1::jsonb) ok', [
+            JSON.stringify({
+              ...general,
+              seating: [{ ...general.seating[0], ceremony: 'invalid' }],
+            }),
+          ])
+        ).rows[0].ok,
+        false,
+      );
+
       await db.query(
         "INSERT INTO events(id,user_id,title,guest_limit) VALUES($1,$2,'Civil',10),($3,$2,'Religieux',10),($4,$5,'Autre',10)",
         [event, owner, event2, foreign, other],
@@ -142,15 +206,25 @@ test(
       for (const e of [event, event2, foreign])
         await db.query("INSERT INTO event_settings VALUES($1,'{}')", [e]);
       assert.equal(
-        (await db.query('SELECT valid_guest_plan($1::jsonb) AS ok', [JSON.stringify(plan)])).rows[0].ok,
+        (await db.query('SELECT valid_guest_plan($1::jsonb) AS ok', [JSON.stringify(plan)])).rows[0]
+          .ok,
         true,
       );
       for (const bad of [
-        { ...plan, seating: [{ ...plan.seating[0], assignments: [{ guestId: id(99), tableId: table.id }] }] },
+        {
+          ...plan,
+          seating: [
+            {
+              ...plan.seating[0],
+              assignments: [{ guestId: id(99), tableId: table.id }],
+            },
+          ],
+        },
         { ...plan, seating: [{ ...plan.seating[0], tables: [table, table] }] },
       ])
         assert.equal(
-          (await db.query('SELECT valid_guest_plan($1::jsonb) AS ok', [JSON.stringify(bad)])).rows[0].ok,
+          (await db.query('SELECT valid_guest_plan($1::jsonb) AS ok', [JSON.stringify(bad)]))
+            .rows[0].ok,
           false,
         );
       await run(owner, () =>
@@ -179,12 +253,16 @@ test(
         ).rows[0].id,
         order,
       );
-      const orderRow = (await db.query('SELECT * FROM service_requests WHERE id=$1', [order])).rows[0];
+      const orderRow = (await db.query('SELECT * FROM service_requests WHERE id=$1', [order]))
+        .rows[0];
       assert.equal(orderRow.payment_status, 'not_received');
       assert.equal(orderRow.commercial_status, 'discussion');
       assert.equal(
-        (await db.query('SELECT preparation_only FROM acquisition_planning_overview WHERE id=$1', [order]))
-          .rows[0].preparation_only,
+        (
+          await db.query('SELECT preparation_only FROM acquisition_planning_overview WHERE id=$1', [
+            order,
+          ])
+        ).rows[0].preparation_only,
         false,
       );
       await assert.rejects(
@@ -195,12 +273,29 @@ test(
         "UPDATE service_requests SET commercial_status='accepted',payment_status='deposit_received' WHERE id=$1",
         [order],
       );
-      await db.query('UPDATE guest_plans SET order_created_at=NULL WHERE owner_id=$1',[owner]);
-    assert.equal((await db.query('SELECT preparation_only FROM acquisition_planning_overview WHERE id=$1',[order])).rows[0].preparation_only,false,'accepted / paid requests never disappear from existing orders');
-    const preview = (await run(admin, () => rpc())).rows[0].result;
+      await db.query('UPDATE guest_plans SET order_created_at=NULL WHERE owner_id=$1', [owner]);
+      assert.equal(
+        (
+          await db.query('SELECT preparation_only FROM acquisition_planning_overview WHERE id=$1', [
+            order,
+          ])
+        ).rows[0].preparation_only,
+        false,
+        'accepted / paid requests never disappear from existing orders',
+      );
+      const preview = (await run(admin, () => rpc())).rows[0].result;
       assert.equal(preview.added, 1);
       assert.equal(preview.guests[0].people, 4);
       assert.equal(preview.guests[0].table, 'Parents');
+      // General seating is a fallback, not an override of an explicit ceremony plan.
+      await db.exec('BEGIN');
+      const generalPlan = { ...plan, seating: [{ ...plan.seating[0], ceremony: 'general' }] };
+      await db.query('UPDATE guest_plans SET document=$1 WHERE owner_id=$2', [generalPlan, owner]);
+      assert.equal((await run(admin, () => rpc())).rows[0].result.guests[0].table, 'Parents');
+      await db.query('UPDATE guest_plans SET document=$1 WHERE owner_id=$2', [{ ...generalPlan, seating: [...generalPlan.seating, { ...plan.seating[0], enabled: false }] }, owner]);
+      assert.equal((await run(admin, () => rpc())).rows[0].result.guests[0].table, null);
+      await db.exec('ROLLBACK');
+
       assert.equal(
         (await db.query('SELECT count(*)::integer AS n FROM guests')).rows[0].n,
         0,
@@ -227,8 +322,8 @@ test(
       assert.equal(target.table_number, 'Parents');
       assert.ok(target.token);
       assert.deepEqual(
-        (await db.query('SELECT payload FROM event_settings WHERE event_id=$1', [event])).rows[0].payload
-          .tables,
+        (await db.query('SELECT payload FROM event_settings WHERE event_id=$1', [event])).rows[0]
+          .payload.tables,
         [{ name: 'Parents', seats: 8 }],
       );
       await db.query(
@@ -252,7 +347,8 @@ test(
       );
       await run(admin, () => rpc(true, 1, event2, 'religious'));
       assert.equal(
-        (await db.query('SELECT table_number FROM guests WHERE event_id=$1', [event2])).rows[0].table_number,
+        (await db.query('SELECT table_number FROM guests WHERE event_id=$1', [event2])).rows[0]
+          .table_number,
         null,
         'no seating enabled for religious ceremony',
       );
@@ -260,8 +356,8 @@ test(
         run(owner, () => db.query('SELECT admin_guest_preparations()')),
         /admin_required/,
       );
-      const list = (await run(admin, () => db.query('SELECT admin_guest_preparations() AS list'))).rows[0]
-        .list;
+      const list = (await run(admin, () => db.query('SELECT admin_guest_preparations() AS list')))
+        .rows[0].list;
       assert.equal(list.total, 1);
       assert.equal(list.items[0].people, 4);
 
@@ -288,7 +384,8 @@ test(
         /table_conflict/,
       );
       assert.equal(
-        (await db.query('SELECT count(*)::integer AS n FROM guests WHERE event_id=$1', [event])).rows[0].n,
+        (await db.query('SELECT count(*)::integer AS n FROM guests WHERE event_id=$1', [event]))
+          .rows[0].n,
         0,
       );
       await db.query('UPDATE event_settings SET payload=$2::jsonb WHERE event_id=$1', [
@@ -307,14 +404,20 @@ test(
       const added = (await run(admin, () => rpc(true, 2))).rows[0].result;
       assert.equal(added.added, 1);
       assert.equal(added.skipped, 1);
-    assert.equal((await db.query('SELECT table_number FROM guests WHERE event_id=$1',[event])).rows[0].table_number,'Table Parents','preserves the exact label of an existing target table');
       assert.equal(
-        (await db.query('SELECT count(*)::integer AS n FROM guests WHERE event_id=$1', [event])).rows[0].n,
+        (await db.query('SELECT table_number FROM guests WHERE event_id=$1', [event])).rows[0]
+          .table_number,
+        'Table Parents',
+        'preserves the exact label of an existing target table',
+      );
+      assert.equal(
+        (await db.query('SELECT count(*)::integer AS n FROM guests WHERE event_id=$1', [event]))
+          .rows[0].n,
         1,
       );
       assert.equal(
-        (await db.query('SELECT document FROM guest_plans WHERE owner_id=$1', [owner])).rows[0].document
-          .guests.length,
+        (await db.query('SELECT document FROM guest_plans WHERE owner_id=$1', [owner])).rows[0]
+          .document.guests.length,
         2,
         'import preserves preparation',
       );
@@ -322,11 +425,17 @@ test(
         db.query("SELECT admin_followup_guest_plan($1,$2,now(),'Appeler demain')", [owner, admin]),
       );
       assert.equal(
-        (await run(admin, () => db.query("SELECT admin_guest_preparations(1,'overdue','') AS list"))).rows[0]
-          .list.total,
+        (
+          await run(admin, () =>
+            db.query("SELECT admin_guest_preparations(1,'overdue','') AS list"),
+          )
+        ).rows[0].list.total,
         1,
       );
-      assert.equal((await run(other, () => db.query('SELECT * FROM guest_plan_activities'))).rows.length, 0);
+      assert.equal(
+        (await run(other, () => db.query('SELECT * FROM guest_plan_activities'))).rows.length,
+        0,
+      );
     } finally {
       await db.close();
     }
@@ -338,4 +447,52 @@ test('export includes each ceremony table only while placement is enabled', () =
   assert.match(guestPlanCsv(plan), /Parents/);
   const hidden = { ...plan, seating: [{ ...plan.seating[0], enabled: false }] };
   assert.equal(guestPlanCsv(hidden).includes('"Parents"'), false);
+});
+
+test('general seating places households without ceremonies and survives schedule changes', () => {
+  const unscoped = { schedule: [], guests: [{ ...guest, ceremonies: [] }] };
+  const section = { ...generalSeating(unscoped), tables: [table] };
+  const placed = placeGuests(unscoped, section, [guest.id], table.id);
+  assert.equal(guestPlanSchema.safeParse(placed).success, true);
+  assert.equal(generalTableName(placed, guest.id), 'Parents');
+  assert.equal(tableOccupancy(placed, generalSeating(placed), table.id), 4);
+  assert.deepEqual(updateSchedule(placed, []).seating, placed.seating);
+  assert.equal(generalSeating(cleanSeating({ ...placed, guests: [] })).assignments.length, 0);
+  assert.equal(
+    generalSeating(placeGuests(placed, generalSeating(placed), [guest.id], '')).assignments.length,
+    0,
+  );
+  assert.equal(placeGuests(placed, generalSeating(placed), [guest.id], id(999)), placed);
+  assert.match(guestPlanCsv(placed), /Table principale/);
+  assert.match(guestPlanCsv(placed), /Parents/);
+});
+
+test('general bulk placement is idempotent, counts whole families, preserves ceremony tables', () => {
+  const source = {
+    ...plan,
+    guests: [guest, { ...guest, id: id(3), people: 2, ceremonies: [] }],
+  };
+  const section = { ...generalSeating(source), tables: [table] };
+  const placed = placeGuests(source, section, [guest.id, id(3), id(999)], table.id);
+  assert.equal(guestPlanSchema.safeParse(placed).success, true);
+  assert.equal(tableOccupancy(placed, generalSeating(placed), table.id), 6);
+  assert.deepEqual(
+    placed.seating.find((s) => s.ceremony === 'civil'),
+    plan.seating[0],
+  );
+  assert.equal(
+    generalSeating(placeGuests(placed, generalSeating(placed), [guest.id], table.id)).assignments
+      .length,
+    2,
+  );
+  const removed = updateSchedule(placed, []);
+  assert.equal(removed.seating.length, 1);
+  assert.equal(generalTableName(removed, guest.id), 'Parents');
+  assert.equal(
+    guestPlanSchema.safeParse({
+      ...placed,
+      seating: [...placed.seating, generalSeating(placed)],
+    }).success,
+    false,
+  );
 });

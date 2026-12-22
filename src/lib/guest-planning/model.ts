@@ -50,7 +50,7 @@ export const seatingSchema = z
   .array(
     z
       .object({
-        ceremony: z.enum(ceremonyKinds),
+        ceremony: z.enum(['general', ...ceremonyKinds]),
         enabled: z.boolean(),
         tables: z
           .array(
@@ -69,7 +69,7 @@ export const seatingSchema = z
       })
       .strict(),
   )
-  .max(3);
+  .max(4);
 export const guestPlanSchema = z
   .object({
     schedule: weddingScheduleSchema,
@@ -86,7 +86,7 @@ export const guestPlanSchema = z
     if (new Set(seating.map((s) => s.ceremony)).size !== seating.length)
       context.addIssue({ code: 'custom', message: 'Placement en double.' });
     for (const section of seating) {
-      if (!ceremonies.has(section.ceremony))
+      if (section.ceremony !== 'general' && !ceremonies.has(section.ceremony))
         context.addIssue({ code: 'custom', message: 'Placement hors cérémonie.' });
       if (
         new Set(section.tables.map((t) => t.id)).size !== section.tables.length ||
@@ -98,7 +98,7 @@ export const guestPlanSchema = z
       for (const assignment of section.assignments) {
         if (
           !section.tables.some((t) => t.id === assignment.tableId) ||
-          !plan.guests.some((g) => g.id === assignment.guestId && g.ceremonies.includes(section.ceremony))
+          !plan.guests.some((g) => g.id === assignment.guestId && (section.ceremony === 'general' || g.ceremonies.includes(section.ceremony)))
         )
           context.addIssue({ code: 'custom', message: 'Affectation de table invalide.' });
       }
@@ -165,6 +165,7 @@ export function guestPlanCsv(plan: GuestPlan): string {
       'Personnes',
       'Groupe',
       'Téléphone',
+      'Table principale',
       ...ceremonyKinds.map((kind) => ceremonyLabels[kind]),
       ...ceremonyKinds.map((kind) => `Table · ${ceremonyLabels[kind]}`),
     ],
@@ -173,6 +174,7 @@ export function guestPlanCsv(plan: GuestPlan): string {
       guest.people,
       guest.group,
       guest.phone,
+      generalTableName(plan, guest.id),
       ...ceremonyKinds.map((kind) => (guest.ceremonies.includes(kind) ? 'Oui' : '')),
       ...ceremonyKinds.map((kind) => {
         const section = plan.seating?.find((s) => s.ceremony === kind && s.enabled);
@@ -240,13 +242,13 @@ export function cleanSeating(plan: GuestPlan): GuestPlan {
   return {
     ...plan,
     seating: plan.seating
-      .filter((s) => plan.schedule.some((c) => c.ceremony === s.ceremony))
+      .filter((s) => s.ceremony === 'general' || plan.schedule.some((c) => c.ceremony === s.ceremony))
       .map((s) => ({
         ...s,
         assignments: s.assignments.filter(
           (a) =>
             s.tables.some((t) => t.id === a.tableId) &&
-            plan.guests.some((g) => g.id === a.guestId && g.ceremonies.includes(s.ceremony)),
+            plan.guests.some((g) => g.id === a.guestId && (s.ceremony === 'general' || g.ceremonies.includes(s.ceremony))),
         ),
       })),
   };
@@ -270,4 +272,47 @@ export function planningTableKey(name: string): string {
     .trim()
     .replace(/\s+/g, ' ')
     .toLocaleLowerCase('fr');
+}
+
+/** General seating is independent of optional ceremony attendance. */
+export function generalSeating(plan: GuestPlan): CeremonySeating {
+  return (
+    plan.seating?.find((s) => s.ceremony === 'general') || {
+      ceremony: 'general',
+      enabled: true,
+      tables: [],
+      assignments: [],
+    }
+  );
+}
+export function generalTableName(plan: GuestPlan, guestId: string): string {
+  const section = generalSeating(plan);
+  if (!section.enabled) return '';
+  const assignment = section.assignments.find((a) => a.guestId === guestId);
+  return section.tables.find((t) => t.id === assignment?.tableId)?.name || '';
+}
+export function placeGuests(
+  plan: GuestPlan,
+  section: CeremonySeating,
+  ids: string[],
+  tableId: string,
+): GuestPlan {
+  const eligible = new Set(
+    plan.guests
+      .filter(
+        (g) =>
+          ids.includes(g.id) &&
+          (section.ceremony === 'general' || g.ceremonies.includes(section.ceremony)),
+      )
+      .map((g) => g.id),
+  );
+  if (tableId && !section.tables.some((t) => t.id === tableId)) return plan;
+  return setCeremonySeating(plan, {
+    ...section,
+    enabled: true,
+    assignments: [
+      ...section.assignments.filter((a) => !eligible.has(a.guestId)),
+      ...(tableId ? [...eligible].map((guestId) => ({ guestId, tableId })) : []),
+    ],
+  });
 }
